@@ -1,0 +1,51 @@
+{
+  "id": "send_feishu_msg_1",
+  "pluginKey": "@official-plugins/send-feishu-message",
+  "pluginVersion": "1.0.34",
+  "name": "发送飞书消息",
+  "description": "给指定人员或群组发送飞书消息",
+  "icon": "https://lf3-static.bytednsdoc.com/obj/eden-cn/fzgeh7nuhfboznulog/feishu_message.svg",
+  "paramsSchema": {
+    "type": "object",
+    "properties": {
+      "body": {
+        "description": "作业名称、期次、优先级、截止时间（北京时间）",
+        "type": "string"
+      },
+      "formUrl": {
+        "type": "string",
+        "description": "本期在线填报链接"
+      },
+      "recipient": {
+        "description": "单个填报人的飞书账号",
+        "type": "string"
+      }
+    },
+    "required": [
+      "recipient",
+      "body",
+      "formUrl"
+    ],
+    "order": [
+      "recipient",
+      "body",
+      "formUrl"
+    ]
+  },
+  "formValue": {
+    "buttons": [
+      {
+        "text": "查看作业",
+        "style": "default",
+        "url": "{{input.formUrl}}"
+      }
+    ],
+    "receiverUserList": [
+      "{{input.recipient}}"
+    ],
+    "title": {
+      "title": "作业填报提醒"
+    },
+    "content": "{{input.body}}\n去填报：{{input.formUrl}}"
+  }
+}
