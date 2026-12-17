@@ -98,13 +98,14 @@ const ToDoRow = ({ item }: ToDoRowProps): ReactElement => {
       </div>
 
       <div className="flex flex-wrap items-center gap-1.5 sm:ml-auto">
-        {submitted ? (
+        {!submitted && !record.ended && <Button asChild variant="outline" size="sm"><Link to={detailPath}>确认已填报</Link></Button>}
+        {record.ended ? <Button asChild variant="ghost" size="sm"><Link to={detailPath}>已结束</Link></Button> : submitted ? (
           <Button asChild variant="ghost" size="sm">
             <Link to={detailPath}>查看</Link>
           </Button>
         ) : (
           <Button asChild size="sm">
-            <Link to={detailPath}>去填报</Link>
+            <a href={record.formLink} target="_blank" rel="noopener noreferrer">去填报</a>
           </Button>
         )}
       </div>

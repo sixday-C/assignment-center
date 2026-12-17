@@ -1,6 +1,7 @@
+import { Search } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import type { ReactElement } from 'react';
-import { toast } from 'sonner';
+
 
 import { readErrorMessage } from '@client/src/api/http';
 import AssignmentCategoryFilter from '@client/src/components/AssignmentCategoryFilter';
@@ -8,11 +9,11 @@ import { Button } from '@client/src/components/ui/button';
 import {
   useAssignmentList,
   useMe,
-  useRetryNotify,
+
 } from '@client/src/pages/Assignment/lib/queries';
 import NotifiedRosterDialog from '@client/src/pages/Records/components/NotifiedRosterDialog';
 import {
-  NOTIFY_STATUS_LABELS,
+
   type AssignmentCategory,
   type AssignmentRecordDto,
 } from '@shared/api.interface';
@@ -20,7 +21,7 @@ import {
 import CategoryBoard from './components/CategoryBoard';
 import HallSkeleton from './components/HallSkeleton';
 import HallStats from './components/HallStats';
-import MyPublishedSection from './components/MyPublishedSection';
+
 import {
   buildCategoryBuckets,
   filterByCategory,
@@ -30,7 +31,7 @@ import {
 
 const HallPage = (): ReactElement => {
   const listQuery = useAssignmentList();
-  const retryMutation = useRetryNotify();
+
   const profile = useMe();
   const identityPending: boolean = profile.isLoading;
   const viewerId: string | null = profile.data?.userId
@@ -40,6 +41,9 @@ const HallPage = (): ReactElement => {
   const [categoryFilter, setCategoryFilter] = useState<
     AssignmentCategory | 'all'
   >('all');
+  const [keyword,setKeyword]=useState('');
+  const [priority,setPriority]=useState('all');
+  const [ended,setEnded]=useState(false);
   const [onlyPending, setOnlyPending] = useState<boolean>(false);
   const [rosterRecord, setRosterRecord] = useState<AssignmentRecordDto | null>(
     null,
@@ -47,8 +51,8 @@ const HallPage = (): ReactElement => {
   const [rosterOpen, setRosterOpen] = useState<boolean>(false);
 
   const records: AssignmentRecordDto[] = useMemo(
-    () => listQuery.data ?? [],
-    [listQuery.data],
+    () => (listQuery.data??[]).filter(r=>(r.title+' '+r.period).toLowerCase().includes(keyword.trim().toLowerCase())),
+    [listQuery.data,keyword],
   );
   const myRecords: AssignmentRecordDto[] = useMemo(
     () =>
@@ -59,8 +63,8 @@ const HallPage = (): ReactElement => {
     [records, viewerId, categoryFilter],
   );
   const buckets: CategoryBucket[] = useMemo(
-    () => buildCategoryBuckets(records, onlyPending),
-    [records, onlyPending],
+    () => buildCategoryBuckets(records.filter(r=>r.ended===ended && (priority==='all'||r.priority===priority)), onlyPending),
+    [records, onlyPending,ended,priority],
   );
 
   const handleOpenRoster = (record: AssignmentRecordDto) => {
@@ -68,36 +72,16 @@ const HallPage = (): ReactElement => {
     setRosterOpen(true);
   };
 
-  const handleRetryNotify = () => {
-    if (!rosterRecord) return;
-    retryMutation.mutate(rosterRecord.id, {
-      onSuccess: (record: AssignmentRecordDto) => {
-        setRosterRecord(record);
-        const description = `${record.title} · ${NOTIFY_STATUS_LABELS[record.notify.status]}，成功 ${record.notify.successCount} 人、失败 ${record.notify.failedCount} 人`;
-        if (record.notify.status === 'sent') {
-          toast.success('重试完成', { description });
-        } else {
-          toast.warning('重试完成', { description });
-        }
-      },
-      onError: (error: Error) => {
-        toast.error('重试失败', {
-          description: readErrorMessage(error, '请稍后重试'),
-        });
-      },
-    });
-  };
-
   return (
-    <div className="space-y-6">
-      <header className="workbench-heading rise p-5 sm:p-6">
-        <h1 className="workbench-title">中台作业大厅</h1>
-        <p className="mt-1 text-[14px] break-words text-muted-foreground">
-          全部已发布作业按类型分区，点「看明细」查看名单与发送结果。
-        </p>
+    <div className="space-y-5">
+      <header className="flex flex-wrap items-center justify-between gap-3">
+       <h1 className="workbench-title">作业大厅</h1>
+       <label className="flex h-9 w-full items-center gap-2 rounded-lg border bg-card px-3 text-muted-foreground shadow-xs focus-within:border-primary sm:w-72">
+        <Search className="size-4"/><input type="search" className="min-w-0 flex-1 text-[13px] text-foreground outline-none" placeholder="搜索作业名称或期次" value={keyword} onChange={e=>setKeyword(e.target.value)}/>
+       </label>
       </header>
-
       <HallStats />
+      <div className="workbench-panel flex flex-wrap gap-2 p-3">{[["all","全部优先级"],["high","P0"],["medium","P1"],["low","P2"]].map(([key,label])=><Button key={key} size="sm" variant={priority===key?"default":"ghost"} onClick={()=>setPriority(key)}>{label}</Button>)}<span className="ml-auto"/><Button size="sm" variant={!ended?"default":"ghost"} onClick={()=>setEnded(false)}>进行中</Button><Button size="sm" variant={ended?"default":"ghost"} onClick={()=>setEnded(true)}>已结束</Button></div>
 
       {listQuery.isLoading ? (
         <HallSkeleton />
@@ -120,7 +104,7 @@ const HallPage = (): ReactElement => {
         </div>
       ) : (
         <>
-          <div className="workbench-panel rise flex flex-wrap items-center gap-3 px-4 py-3">
+          <div className="workbench-panel rise flex flex-wrap items-center gap-3 px-2 py-2">
             <AssignmentCategoryFilter
               id="hall-category-filter"
               value={categoryFilter}
@@ -128,14 +112,8 @@ const HallPage = (): ReactElement => {
             />
           </div>
 
-          <MyPublishedSection
-            records={myRecords}
-            identifying={identityPending}
-            categoryFilter={categoryFilter}
-            onClearFilter={() => setCategoryFilter('all')}
-            onOpenRoster={handleOpenRoster}
-          />
-
+          {keyword.trim()&&!records.length?<div className="workbench-panel p-8 text-center">没有找到相关作业 <Button variant="ghost" onClick={()=>setKeyword('')}>清除搜索</Button></div>:<>
+          {/* 所有作业按类型和优先级展示。 */}
           <CategoryBoard
             buckets={buckets}
             filter={categoryFilter}
@@ -144,6 +122,7 @@ const HallPage = (): ReactElement => {
             onClearFilter={() => setCategoryFilter('all')}
             onOpenRoster={handleOpenRoster}
           />
+          </>}
         </>
       )}
 
@@ -151,8 +130,7 @@ const HallPage = (): ReactElement => {
         record={rosterRecord}
         open={rosterOpen}
         onOpenChange={setRosterOpen}
-        onRetry={handleRetryNotify}
-        retrying={retryMutation.isPending}
+
       />
     </div>
   );

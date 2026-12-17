@@ -1,17 +1,19 @@
 import {
-  BadRequestException,
+  BadRequestException, ConflictException,
   ForbiddenException,
   Inject,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { asc, desc, eq, inArray, sql } from 'drizzle-orm';
+import { asc, desc, eq, inArray } from 'drizzle-orm';
 import {
   AuthNPaasService,
   PG_DATABASE,
   type PostgresJsDatabase,
 } from '@lark-apaas/fullstack-nestjs-core';
 
+import { notice } from '@server/database/notices';
+import { and, inArray as inList } from 'drizzle-orm';
 import { assignment, rosterEntry, rosterPerson } from '@server/database/schema';
 import type {
   AssignmentDetailResponse,
@@ -19,26 +21,23 @@ import type {
   AssignmentListResponse,
   AssignmentPersonDto,
   AssignmentRecordDto,
-  NotifyRecipientDto,
-  NotifyStatus,
+
   RosterEntryDto,
   RosterResponse,
   VerifyRosterItemDto,
   VerifyRosterResponse,
 } from '@shared/api.interface';
-import { isAssignmentPriority, isAssignmentStatus } from '@shared/api.interface';
+import { isAssignmentStatus } from '@shared/api.interface';
 
 import {
-  parseExtraRecipients,
-  parseNotifyResults,
-  parsePeopleSnapshot,
+
   toAssignmentRecordDto,
 } from './assignment.mapper';
 import { AssignmentCompletionService } from './assignment-completion.service';
 import { AssignmentRecipientService } from './assignment-recipient.service';
-import { buildSubmissionUrl } from './app-url';
+import { ReminderService } from './reminder.service';
 import type { SaveAssignmentDto } from './dto/save-assignment.dto';
-import { buildNotifyBody } from './notify-message';
+
 import {
   PluginNotifyService,
   type NotifyTarget,
@@ -55,20 +54,20 @@ type PersonContact = {
 type AssignmentRow = typeof assignment.$inferSelect;
 
 interface AssignmentPayload {
+  seeds:import('./assignment-recipient.service').RecipientSeed[];
   values: typeof assignment.$inferInsert;
   people: AssignmentPersonDto[];
   extraRecipients: AssignmentExtraRecipientDto[];
 }
 
-const MAX_LIST_ITEMS = 200;
-const NOTIFY_BATCH_SIZE = 5;
-const EXTRA_KEY_PREFIX = 'extra:';
+
 const LIST_USERS_BATCH = 100;
 
 @Injectable()
 export class AssignmentsService {
   constructor(
     @Inject(PG_DATABASE) private readonly db: PostgresJsDatabase,
+    private readonly reminders: ReminderService,
     private readonly pluginNotify: PluginNotifyService,
     private readonly completionService: AssignmentCompletionService,
     private readonly recipientService: AssignmentRecipientService,
@@ -82,6 +81,7 @@ export class AssignmentsService {
         personKey: rosterEntry.personKey,
         name: rosterPerson.name,
         email: rosterPerson.email,
+        accountId: rosterPerson.miaodaUserId,
         openId: rosterPerson.openId,
         trackL3Id: rosterEntry.trackL3Id,
         trackL3Name: rosterEntry.trackL3Name,
@@ -105,17 +105,19 @@ export class AssignmentsService {
     return { entries };
   }
 
-  async list(): Promise<AssignmentListResponse> {
+  async list(page:number=1): Promise<AssignmentListResponse> {
     const rows = await this.db
       .select()
       .from(assignment)
-      .orderBy(desc(assignment.createdAt))
-      .limit(MAX_LIST_ITEMS);
+      .orderBy(desc(assignment.createdAt),desc(assignment.id)).limit(101).offset((page-1)*100);
+    const more=rows.length>100;
+    if(more)rows.pop();
 
     const counts = await this.completionService.countsFor(
       rows.map((row: AssignmentRow) => row.id),
     );
     return {
+      more,
       items: rows.map((row: AssignmentRow) =>
         toAssignmentRecordDto(
           row,
@@ -138,157 +140,67 @@ export class AssignmentsService {
     return { item: await this.toDetailRecord(rows[0]) };
   }
 
-  async create(
-    dto: SaveAssignmentDto,
-    actor: AssignmentActor,
-  ): Promise<AssignmentDetailResponse> {
-    if (!actor.userId) {
-      throw new ForbiddenException('当前登录上下文缺少用户身份');
-    }
-    const payload = await this.buildPayload(dto, actor.userId);
-    const seeds =
-      dto.status === 'published'
-        ? await this.recipientService.buildSeeds(
-            payload.people,
-            payload.extraRecipients,
-          )
-        : [];
-
-    // 作业行与应填名单快照同一事务，任一失败共同回滚
-    const saved = await this.db.transaction(async (tx) => {
-      const inserted = await tx
-        .insert(assignment)
-        .values(payload.values)
-        .returning();
-      const row: AssignmentRow = inserted[0];
-      if (row.status === 'published') {
-        await this.recipientService.syncRecipients(
-          tx,
-          row.id,
-          seeds,
-          'published',
-          actor.userId,
-        );
-      }
-      return row;
-    });
-
-    const finalRow =
-      saved.status === 'published'
-        ? await this.applyNotify(
-            saved,
-            buildSubmissionUrl(actor.origin, saved.id),
-          )
-        : saved;
-    return { item: await this.toDetailRecord(finalRow) };
+  async preview(dto:SaveAssignmentDto) {
+    const {people,extraRecipients,seeds}=await this.buildPayload(dto,'');
+    return {people,extraRecipients,keys:seeds.map(s=>s.recipientKey),identities:seeds.map(s=>s.userId)};
   }
 
-  async update(
-    id: string,
-    dto: SaveAssignmentDto,
-    actor: AssignmentActor,
-  ): Promise<AssignmentDetailResponse> {
-    const payload = await this.buildPayload(dto, actor.userId);
-    const seeds =
-      dto.status === 'published'
-        ? await this.recipientService.buildSeeds(
-            payload.people,
-            payload.extraRecipients,
-          )
-        : [];
-
-    const result = await this.db.transaction(async (tx) => {
-      // 与提交互斥：锁定作业行后再变更名单，避免并发写入交叉
-      await tx.execute(
-        sql`SELECT id FROM assignment WHERE id = ${id} FOR UPDATE`,
-      );
-      const locked = await tx
-        .select({
-          id: assignment.id,
-          status: assignment.status,
-          publishedAt: assignment.publishedAt,
-          createdBy: assignment.createdBy,
-        })
-        .from(assignment)
-        .where(eq(assignment.id, id))
-        .limit(1);
-
-      if (locked.length === 0) {
-        throw new NotFoundException('作业不存在或已被删除');
-      }
-      const existing = locked[0];
-      this.assertCanManage(existing.createdBy ?? null, actor.userId);
-      const wasPublished = existing.status === 'published';
-      const publishedAt =
-        dto.status === 'published'
-          ? existing.publishedAt ?? new Date()
-          : existing.publishedAt;
-
-      const updated = await tx
-        .update(assignment)
-        .set({
-          ...payload.values,
-          publishedAt,
-          createdBy: existing.createdBy,
-          updatedBy: actor.userId,
-          updatedAt: new Date(),
-        })
-        .where(eq(assignment.id, id))
-        .returning();
-
-      if (updated.length === 0) {
-        throw new NotFoundException('作业不存在或已被删除');
-      }
-      const row = updated[0];
-      const status = isAssignmentStatus(row.status) ? row.status : 'draft';
-      await this.recipientService.syncRecipients(
-        tx,
-        row.id,
-        seeds,
-        status,
-        actor.userId,
-      );
-      return { row, wasPublished };
-    });
-
-    const finalRow =
-      result.row.status === 'published'
-        ? await this.applyNotify(
-            result.row,
-            buildSubmissionUrl(actor.origin, result.row.id),
-            // 已发布过的作业不重复打扰已发送的人，只补发失败的人
-            result.wasPublished,
-          )
-        : result.row;
-    return { item: await this.toDetailRecord(finalRow) };
+  create(dto:SaveAssignmentDto, actor:AssignmentActor){
+    return this.save(null,dto,actor);
+  }
+  update(id:string,dto:SaveAssignmentDto,actor:AssignmentActor){
+    return this.save(id,dto,actor);
   }
 
-  /** 重试发送：只补发上次没有发送成功的人，已发送的不重复打扰 */
-  async retryNotify(
-    id: string,
-    actor: AssignmentActor,
-  ): Promise<AssignmentDetailResponse> {
-    const rows = await this.db
-      .select()
-      .from(assignment)
-      .where(eq(assignment.id, id))
-      .limit(1);
-
-    if (rows.length === 0) {
-      throw new NotFoundException('作业不存在或已被删除');
+  private async save(id:string|null,dto:SaveAssignmentDto,actor:AssignmentActor):Promise<AssignmentDetailResponse>{
+    if(!actor.userId) throw new ForbiddenException('请先登录');
+    if(id) {
+      const [owner]=await this.db.select({userId:assignment.createdBy}).from(assignment).where(eq(assignment.id,id));
+      if(!owner) throw new NotFoundException('作业不存在');
+      this.assertCanManage(owner.userId,actor.userId);
     }
-    const row = rows[0];
-    this.assertCanManage(row.createdBy ?? null, actor.userId);
-    if (row.status !== 'published') {
-      throw new BadRequestException('草稿还没有发布，不能重试通知');
+    const {values,seeds}=await this.buildPayload(dto,actor.userId);
+    const {row,job}=await this.db.transaction(async tx=>{
+      const existing=id?(await tx.select().from(assignment).where(eq(assignment.id,id)).for('update'))[0]:null;
+      if(id&&!existing) throw new NotFoundException('作业不存在');
+      if(existing) this.assertCanManage(existing.createdBy,actor.userId);
+      const published=existing?.status==='published';
+      if(existing?.ended) throw new ConflictException('请先重新开启作业');
+      if(published && dto.status!=='published') throw new ConflictException('已发布作业不能退回草稿');
+      if(published && dto.notifyOnPublish) throw new ConflictException('作业已发布，请通过催报入口发送提醒');
+      const initial=!published && dto.status==='published' && dto.notifyOnPublish===true;
+      if(!published && dto.status==='published' && !initial) {values.notifyMessage='首次通知未开启';values.notifyStatus='not_requested';}
+      const [row]=existing?await tx.update(assignment).set({...values,updatedAt:new Date(),publishedAt:existing.publishedAt??values.publishedAt})
+        .where(eq(assignment.id,existing.id)).returning():await tx.insert(assignment).values(values).returning();
+      await this.recipientService.syncRecipients(tx,row.id,seeds,isAssignmentStatus(row.status)?row.status:'draft',actor.userId);
+      const job=await this.reminders.configure(tx,row,actor,initial,dto.reminders);
+      return {row,job};
+    });
+    if(job) {
+      // 发布已提交。即使通道出现异常，也不能让前端误判发布失败并新建重复作业。
+      try { await this.reminders.run(job); } catch(error) { console.error('首次通知待核对',job,error); }
+      return this.getById(row.id);
     }
+    return {item:await this.toDetailRecord(row)};
+  }
 
-    const updated = await this.applyNotify(
-      row,
-      buildSubmissionUrl(actor.origin, row.id),
-      true,
-    );
-    return { item: await this.toDetailRecord(updated) };
+  async setEnded(id:string,actor:AssignmentActor,ended:boolean) {
+    await this.db.transaction(async tx=>{
+      const [row]=await tx.select().from(assignment).where(eq(assignment.id,id)).for('update');
+      if(!row)throw new NotFoundException('作业不存在');
+      this.assertCanManage(row.createdBy,actor.userId);
+      if(row.status!=='published')throw new BadRequestException('草稿不能结束');
+      const [running]=await tx.select().from(notice).where(and(eq(notice.assignmentId,id),eq(notice.state,'running'))).limit(1);
+      if(running)throw new ConflictException('正在发送通知，请稍后重试');
+      await tx.update(assignment).set({ended,updatedAt:new Date()}).where(eq(assignment.id,id));
+      if(ended)await tx.update(notice).set({state:'cancelled',updatedAt:new Date()}).where(and(eq(notice.assignmentId,id),inList(notice.state,['waiting','draft'])));
+    });
+    return this.getById(id);
+  }
+
+  async retryNotify(id:string,actor:AssignmentActor) {
+    await this.reminders.retry(id,actor);
+    return this.getById(id);
   }
 
   private async buildPayload(
@@ -300,24 +212,50 @@ export class AssignmentsService {
     const extraRecipientUserIds: string[] = Array.from(
       new Set(dto.extraRecipientUserIds ?? []),
     );
-    const extraRecipients: AssignmentExtraRecipientDto[] =
+    const extras: AssignmentExtraRecipientDto[] =
       await this.resolveExtraRecipients(extraRecipientUserIds);
 
+    if(people.length!==personKeys.length) throw new BadRequestException('名册已变化，请重新核对名单');
+    const due=this.parseDueAt(dto.dueAt);
+    if(dto.status==='published') {
+      if(!dto.title.trim()||!dto.period.trim()||!dto.formLink?.trim()) throw new BadRequestException('请填写作业名称、期次与填报链接');
+      if(!due || due.getTime()<=Date.now()) throw new BadRequestException('截止时间需晚于当前时间');
+    }
+    const check=dto.status==='published'?await this.verifyNotifyTargets(personKeys):null;
+    if(check?.unmatchedCount) {
+      const failed=check.items.filter(item=>!item.recipientId);
+      throw new BadRequestException('账号未核实，请检查名单或改用通讯录选择：'+failed.map(item=>item.name).join('、'));
+    }
+    const verified=check?new Map(check.items.map(item=>[item.personKey,item.recipientId])):undefined;
+    const seeds=await this.recipientService.buildSeeds(people,extras,verified);
+    if(dto.status==='published' && seeds.some(r=>!r.userId)){
+      throw new BadRequestException('存在尚未绑定账号的成员，请先校验名单或通过通讯录重新选择');
+    }
+    if(dto.expectedIdentities && (dto.expectedIdentities.length!==seeds.length||seeds.some((r,i)=>r.userId!==dto.expectedIdentities?.[i]))) {
+      throw new ConflictException('人员绑定已变化，请重新预览名单');
+    }
+    const confirmed=seeds.map(r=>r.recipientKey);
+    if(dto.expectedKeys && (confirmed.length!==dto.expectedKeys.length || confirmed.some((k,i)=>k!==dto.expectedKeys?.[i]))) {
+      throw new ConflictException('最终名单已变化，请重新预览');
+    }
+    const extraRecipients=extras.filter(e=>confirmed.includes('extra:'+e.userId));
     if (
       dto.status === 'published' &&
-      people.length + extraRecipients.length === 0
+      seeds.length === 0
     ) {
       throw new BadRequestException('发布前至少要选择 1 位接收人');
     }
 
     return {
       people,
+      seeds,
       extraRecipients,
       values: {
         title: dto.title.trim() || '未命名作业',
         period: dto.period.trim(),
-        dueAt: this.parseDueAt(dto.dueAt),
+        dueAt: due,
         priority: dto.priority,
+        priorityManual: dto.priorityManual ?? true,
         category: dto.category ?? 'other',
         formLink: this.normalizeFormLink(dto.formLink),
         l3Ids: Array.from(new Set(dto.l3Ids)),
@@ -325,7 +263,7 @@ export class AssignmentsService {
         peopleSnapshot: people,
         extraRecipients,
         status: dto.status,
-        notifiedCount: people.length + extraRecipients.length,
+        notifiedCount: seeds.length,
         publishedAt: dto.status === 'published' ? new Date() : null,
         createdBy: actorUserId,
         updatedBy: actorUserId,
@@ -333,13 +271,13 @@ export class AssignmentsService {
     };
   }
 
-  /** 填报链接选填：留空保存空串，非空必须是 http(s) 链接 */
+  /** 草稿可留空，发布时必填 */
   private normalizeFormLink(value: string | undefined): string {
     const trimmed = (value ?? '').trim();
     if (!trimmed) return '';
-    if (!/^https?:\/\/\S+$/iu.test(trimmed)) {
+    if (!/^https?:\/\/\S+$/iu.test(trimmed) || !URL.canParse(trimmed) || new URL(trimmed).username || new URL(trimmed).password) {
       throw new BadRequestException(
-        '填报链接需以 http:// 或 https:// 开头，或留空',
+        '请输入有效的 http(s) 填报链接',
       );
     }
     return trimmed;
@@ -442,7 +380,7 @@ export class AssignmentsService {
             users[batchIndex]?.name?.zh_cn ??
             users[batchIndex]?.name?.en_us ??
             '';
-          if (name) nameByUserId.set(userId, name);
+          if (name && users[batchIndex]?.miaodaUserID===userId) nameByUserId.set(userId, name);
         });
       } catch {
         throw new BadRequestException('通讯录接收人解析失败，请稍后重试');
@@ -464,171 +402,12 @@ export class AssignmentsService {
     }));
   }
 
-  /** 发布 / 重试时按人发送飞书单聊提醒，并把结果写回记录 */
-  private async applyNotify(
-    row: AssignmentRow,
-    formUrl: string,
-    onlyFailed = false,
-  ): Promise<AssignmentRow> {
-    const people = parsePeopleSnapshot(row.peopleSnapshot);
-    const extraRecipients = parseExtraRecipients(row.extraRecipients);
-    const previous = onlyFailed ? parseNotifyResults(row.notifyResults) : [];
-    const previousSent = new Map<string, NotifyRecipientDto>(
-      previous
-        .filter((item: NotifyRecipientDto) => item.status === 'sent')
-        .map((item: NotifyRecipientDto) => [item.personKey, item]),
-    );
-
-    const contacts = await this.loadPersonContacts(
-      people.map((person: AssignmentPersonDto) => person.personKey),
-    );
-    const targets: NotifyTarget[] = [
-      ...people.map((person: AssignmentPersonDto): NotifyTarget => {
-        const contact = contacts.get(person.personKey);
-        return {
-          personKey: person.personKey,
-          name: person.name,
-          email: contact?.email ?? null,
-          miaodaUserId: contact?.miaodaUserId ?? null,
-          openId: contact?.openId ?? null,
-        };
-      }),
-      ...extraRecipients.map(
-        (recipient: AssignmentExtraRecipientDto): NotifyTarget => ({
-          personKey: `${EXTRA_KEY_PREFIX}${recipient.userId}`,
-          name: recipient.name,
-          email: null,
-          miaodaUserId: recipient.userId,
-          openId: null,
-        }),
-      ),
-    ];
-    const resolved = await this.pluginNotify.resolvePeople(targets);
-    await this.cacheMiaodaUserIds(targets, resolved);
-    const priority = isAssignmentPriority(row.priority)
-      ? row.priority
-      : 'medium';
-    const body = buildNotifyBody({
-      title: row.title,
-      period: row.period,
-      dueAt: row.dueAt,
-      priority,
-    });
-
-    const fresh = new Map<string, NotifyRecipientDto>();
-    const pending = targets.filter(
-      (target: NotifyTarget) => !previousSent.has(target.personKey),
-    );
-
-    for (let index = 0; index < pending.length; index += NOTIFY_BATCH_SIZE) {
-      const batch = pending.slice(index, index + NOTIFY_BATCH_SIZE);
-      const results = await Promise.all(
-        batch.map(
-          async (target: NotifyTarget): Promise<NotifyRecipientDto> => {
-            const isExtra = target.personKey.startsWith(EXTRA_KEY_PREFIX);
-            if (!isExtra && !target.email) {
-              return {
-                personKey: target.personKey,
-                name: target.name,
-                openId: null,
-                recipientId: null,
-                status: 'failed',
-                error: 'MISSING_EMAIL 名册缺少企业邮箱',
-              };
-            }
-            const resolution = resolved.get(target.personKey);
-            if (!resolution?.userId) {
-              return {
-                personKey: target.personKey,
-                name: target.name,
-                openId: null,
-                recipientId: null,
-                status: 'failed',
-                error:
-                  resolution?.error ??
-                  'RECIPIENT_NOT_FOUND 企业邮箱未匹配到妙搭用户',
-              };
-            }
-            const send = await this.pluginNotify.sendCard(
-              resolution.userId,
-              body,
-              formUrl,
-            );
-            return {
-              personKey: target.personKey,
-              name: target.name,
-              openId: null,
-              recipientId: resolution.userId,
-              status: send.ok ? 'sent' : 'failed',
-              error: send.ok ? null : send.error,
-            };
-          },
-        ),
-      );
-      results.forEach((item: NotifyRecipientDto) =>
-        fresh.set(item.personKey, item),
-      );
-    }
-
-    const recipients: NotifyRecipientDto[] = targets.flatMap(
-      (target: NotifyTarget) => {
-        const result =
-          fresh.get(target.personKey) ?? previousSent.get(target.personKey);
-        return result ? [result] : [];
-      },
-    );
-
-    const successCount = recipients.filter(
-      (item: NotifyRecipientDto) => item.status === 'sent',
-    ).length;
-    const failedCount = recipients.length - successCount;
-
-    let status: NotifyStatus = 'pending';
-    let errorCode: string | null = null;
-    let message: string | null = null;
-
-    if (targets.length === 0) {
-      status = 'no_recipient';
-      errorCode = 'EMPTY_LIST';
-      message = '名单为空，没有需要发送的接收人。';
-    } else if (successCount === recipients.length) {
-      status = 'sent';
-      message = `已给 ${successCount} 人发送飞书单聊提醒。`;
-    } else if (successCount > 0) {
-      status = 'partial';
-      errorCode = 'MESSAGE_SEND_PARTIAL';
-      message = `发送成功 ${successCount} 人，失败 ${failedCount} 人，可重试失败的人。`;
-    } else {
-      status = 'failed';
-      errorCode = 'MESSAGE_SEND_FAILED';
-      message = `${failedCount} 人全部发送失败，可重试。`;
-    }
-
-    const updated = await this.db
-      .update(assignment)
-      .set({
-        notifyStatus: status,
-        notifyChannel: 'app_bot',
-        notifyErrorCode: errorCode,
-        notifyMessage: message,
-        notifySentAt: new Date(),
-        notifySuccessCount: successCount,
-        notifyFailedCount: failedCount,
-        notifyResults: recipients,
-        updatedAt: new Date(),
-      })
-      .where(eq(assignment.id, row.id))
-      .returning();
-
-    return updated[0] ?? row;
-  }
-
   /** 只读校验勾选人员的收件人解析结果，不发消息、不创建作业 */
   async verifyNotifyTargets(
-    personKeys: string[],
+    personKeys: string[],extras:string[]=[],
   ): Promise<VerifyRosterResponse> {
     const uniqueKeys = Array.from(new Set(personKeys));
-    if (uniqueKeys.length === 0) {
+    if (uniqueKeys.length === 0 && !extras.length) {
       return { total: 0, matched: 0, unmatchedCount: 0, items: [] };
     }
     const contacts = await this.loadPersonContacts(uniqueKeys);
@@ -651,6 +430,9 @@ export class AssignmentsService {
         reason: resolution?.error ?? null,
       };
     });
+    const known=new Set(items.map(r=>r.recipientId));
+    const others=await this.resolveExtraRecipients([...new Set(extras)].filter(id=>!known.has(id)));
+    for(const r of others)items.push({name:r.name,recipientId:r.userId,email:null,reason:null,personKey:'extra:'+r.userId});
     const matched = items.filter(
       (item: VerifyRosterItemDto) => item.recipientId !== null,
     ).length;
@@ -660,30 +442,6 @@ export class AssignmentsService {
       unmatchedCount: items.length - matched,
       items,
     };
-  }
-
-  /** 把本次平台转换得到的妙搭 userId 回填名册，后续发送直接走缓存 */
-  private async cacheMiaodaUserIds(
-    targets: NotifyTarget[],
-    resolved: Map<string, { userId: string | null; error: string | null }>,
-  ): Promise<void> {
-    const updates = targets.filter((target: NotifyTarget) => {
-      if (target.miaodaUserId) return false;
-      return Boolean(resolved.get(target.personKey)?.userId);
-    });
-    if (updates.length === 0) return;
-
-    await Promise.all(
-      updates.map((target: NotifyTarget) =>
-        this.db
-          .update(rosterPerson)
-          .set({
-            miaodaUserId: resolved.get(target.personKey)?.userId ?? null,
-            updatedAt: new Date(),
-          })
-          .where(eq(rosterPerson.personKey, target.personKey)),
-      ),
-    );
   }
 
   private async loadPersonContacts(

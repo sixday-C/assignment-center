@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import type { ReactElement } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, FileClock } from 'lucide-react';
-import { toast } from 'sonner';
+
 
 import { readErrorMessage } from '@client/src/api/http';
 import AssignmentCategoryFilter from '@client/src/components/AssignmentCategoryFilter';
@@ -10,13 +10,13 @@ import { Button } from '@client/src/components/ui/button';
 import { Skeleton } from '@client/src/components/ui/skeleton';
 import {
   useAssignmentList,
-  useRetryNotify,
+
   useRoster,
 } from '@client/src/pages/Assignment/lib/queries';
 import { buildRosterIndex } from '@client/src/pages/Assignment/lib/rosterIndex';
 import {
   ASSIGNMENT_CATEGORY_LABELS,
-  NOTIFY_STATUS_LABELS,
+
   type AssignmentCategory,
   type AssignmentRecordDto,
 } from '@shared/api.interface';
@@ -56,7 +56,7 @@ const RecordsSkeleton = (): ReactElement => {
 const RecordsPage = (): ReactElement => {
   const listQuery = useAssignmentList();
   const rosterQuery = useRoster();
-  const retryMutation = useRetryNotify();
+
 
   const roster = useMemo(
     () => buildRosterIndex(rosterQuery.data ?? []),
@@ -69,18 +69,14 @@ const RecordsPage = (): ReactElement => {
 
   const records: AssignmentRecordDto[] = listQuery.data ?? [];
 
+  const [keyword,setKeyword]=useState('');
+  const [tab,setTab]=useState('all');
   const [category, setCategory] = useState<AssignmentCategory | 'all'>('all');
 
   /** 草稿与已发布一起按作业类型筛选，全部条数口径保持不变 */
   const visibleRecords = useMemo<AssignmentRecordDto[]>(
-    () =>
-      category === 'all'
-        ? records
-        : records.filter(
-            (record: AssignmentRecordDto) => record.category === category,
-          ),
-    [records, category],
-  );
+    ()=>records.filter(r=>(category==='all'||r.category===category)&&(tab==='all'||r.status===tab)&&(r.title+' '+r.period).toLowerCase().includes(keyword.trim().toLowerCase())),
+    [records,category,tab,keyword]);
   const categoryLabel: string =
     category === 'all' ? '全部类型' : ASSIGNMENT_CATEGORY_LABELS[category];
 
@@ -92,26 +88,6 @@ const RecordsPage = (): ReactElement => {
   const handleOpenRoster = (record: AssignmentRecordDto) => {
     setRosterRecord(record);
     setRosterOpen(true);
-  };
-
-  const handleRetryNotify = () => {
-    if (!rosterRecord) return;
-    retryMutation.mutate(rosterRecord.id, {
-      onSuccess: (record: AssignmentRecordDto) => {
-        setRosterRecord(record);
-        const description = `${record.title} · ${NOTIFY_STATUS_LABELS[record.notify.status]}，成功 ${record.notify.successCount} 人、失败 ${record.notify.failedCount} 人`;
-        if (record.notify.status === 'sent') {
-          toast.success('重试完成', { description });
-        } else {
-          toast.warning('重试完成', { description });
-        }
-      },
-      onError: (error: Error) => {
-        toast.error('重试失败', {
-          description: readErrorMessage(error, '请稍后重试'),
-        });
-      },
-    });
   };
 
   return (
@@ -128,17 +104,22 @@ const RecordsPage = (): ReactElement => {
           ) : null}
         </div>
         <p className="mt-1 text-[13px] text-muted-foreground">
-          草稿可继续编辑；已发布作业可查看填报进度、名单与补发失败通知。
+          查看全部草稿和已发布作业，发布人可编辑或催报。
         </p>
       </header>
 
       <div className="mt-6 space-y-4">
         {!listQuery.isLoading && records.length > 0 ? (
+          <div className="workbench-panel space-y-2 p-3">
+           <div className="flex flex-wrap gap-2 border-b pb-2">
+            {['全部记录','草稿','已发布'].map((label,i)=>{const v=['all','draft','published'][i];return <Button key={v} size="sm" variant={tab===v?'default':'ghost'} onClick={()=>setTab(v)}>{label}</Button>})}
+            <input type="search" className="h-8 w-full rounded-md border px-3 text-[13px] sm:ml-auto sm:w-64" placeholder="搜索作业名称或期次" value={keyword} onChange={e=>setKeyword(e.target.value)}/>
+           </div>
           <AssignmentCategoryFilter
             id="records-category-filter"
             value={category}
             onChange={setCategory}
-          />
+          /></div>
         ) : null}
 
         {listQuery.isLoading ? (
@@ -174,7 +155,7 @@ const RecordsPage = (): ReactElement => {
               </p>
             </div>
             <Button asChild size="sm">
-              <Link to="/">
+              <Link to="/publish">
                 去发布作业
                 <ArrowRight className="size-3.5" aria-hidden="true" />
               </Link>
@@ -183,16 +164,16 @@ const RecordsPage = (): ReactElement => {
         ) : visibleRecords.length === 0 ? (
           <div className="rise workbench-panel flex flex-col items-center gap-3 border border-dashed border-border px-6 py-12 text-center">
             <p className="font-display text-[15px] text-foreground">
-              {categoryLabel}暂无记录
+              {categoryLabel}暂无匹配记录
             </p>
             <p className="mx-auto max-w-[360px] text-[13px] text-muted-foreground">
-              共 {records.length} 条草稿与已发布记录里没有这一类型，可以清除筛选查看全部。
+              共 {records.length} 条草稿与已发布记录里没有匹配，可以清除筛选查看全部。
             </p>
             <Button
               type="button"
               variant="outline"
               size="sm"
-              onClick={() => setCategory('all')}
+              onClick={() => {setCategory('all');setTab('all');setKeyword('')}}
             >
               清除筛选
             </Button>
@@ -218,8 +199,7 @@ const RecordsPage = (): ReactElement => {
         record={rosterRecord}
         open={rosterOpen}
         onOpenChange={setRosterOpen}
-        onRetry={handleRetryNotify}
-        retrying={retryMutation.isPending}
+
       />
     </div>
   );

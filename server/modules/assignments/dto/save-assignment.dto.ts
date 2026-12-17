@@ -1,6 +1,6 @@
 import {
   ArrayMaxSize,
-  IsArray,
+  IsArray, IsBoolean,
   IsIn,
   IsOptional,
   IsString,
@@ -15,6 +15,12 @@ import {
 } from '@shared/api.interface';
 
 export class SaveAssignmentDto implements SaveAssignmentRequest {
+  @IsOptional() @IsArray() @ArrayMaxSize(300) @IsString({each:true}) expectedIdentities?:string[];
+  @IsOptional() @IsBoolean() priorityManual?:boolean;
+  @IsOptional() @IsBoolean() notifyOnPublish?: boolean;
+  @IsOptional() @IsArray() @ArrayMaxSize(20) reminders?: import('@shared/reminders').PlanRule[];
+  @IsOptional() @IsArray() @ArrayMaxSize(300) @IsString({each:true}) expectedKeys?: string[];
+
   @IsOptional()
   @IsString()
   @IsIn(ASSIGNMENT_CATEGORIES)

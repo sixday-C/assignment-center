@@ -3,6 +3,10 @@ import type { ReactElement } from 'react';
 
 import { readErrorMessage } from '@client/src/api/http';
 import { Button } from '@client/src/components/ui/button';
+import { useAssignmentList } from '@client/src/pages/Assignment/lib/queries';
+import RecordCard from '../Records/components/RecordCard';
+import NotifiedRosterDialog from '../Records/components/NotifiedRosterDialog';
+import type {AssignmentRecordDto} from '@shared/api.interface';
 import { useMe } from '@client/src/pages/Assignment/lib/queries';
 import { useMyAssignments } from '@client/src/pages/submission/lib/queries';
 import type {
@@ -23,8 +27,11 @@ const DESK_PAGE_SIZE = 10;
 
 const MyDeskPage = (): ReactElement => {
   const profile = useMe();
+  const [view,setView]=useState<'received'|'published'>('received');
+  const [opened,setOpened]=useState<AssignmentRecordDto|null>(null);
+  const assignments=useAssignmentList();
   const [category, setCategory] = useState<AssignmentCategory | 'all'>('all');
-  const [status, setStatus] = useState<SubmissionFilter>('all');
+  const [status, setStatus] = useState<SubmissionFilter>('pending');
   const [page, setPage] = useState<number>(1);
 
   const counts: MyDeskCounts = useMyDeskCounts(category);
@@ -70,9 +77,9 @@ const MyDeskPage = (): ReactElement => {
     <div>
       <header className="workbench-heading flex flex-wrap items-start justify-between gap-3 p-5 sm:p-6">
         <div className="min-w-0">
-          <h1 className="workbench-title text-foreground">小二我的作业台</h1>
+          <h1 className="workbench-title text-foreground">我的作业台</h1>
           <p className="mt-1 text-[13px] break-words text-muted-foreground">
-            派给你本人的作业都在这里：点「去填报」打开填报链接完成填写，回来点「已填报」。
+            外部填写后，记得回到作业详情确认。
           </p>
         </div>
         <div className="min-w-0 max-w-full text-left sm:text-right" aria-label="本人身份">
@@ -83,7 +90,8 @@ const MyDeskPage = (): ReactElement => {
         </div>
       </header>
 
-      {listQuery.isLoading ? (
+      <div className="mt-5 flex gap-2"><Button variant={view==='received'?'default':'ghost'} onClick={()=>setView('received')}>我收到的</Button><Button variant={view==='published'?'default':'ghost'} onClick={()=>setView('published')}>我发布的</Button></div>
+      {view==='published'?<div className="mt-4 space-y-3">{assignments.isLoading?<p>加载中…</p>:assignments.isError?<Button onClick={()=>void assignments.refetch()}>读取失败，重试</Button>:assignments.data?.filter(r=>r.createdByUserId===profile.data?.userId).map(r=><RecordCard key={r.id} record={r} trackNames={[]} onOpenRoster={setOpened}/>)}</div>:listQuery.isLoading ? (
         <div className="mt-6">
           <DeskSkeleton />
         </div>
@@ -121,6 +129,7 @@ const MyDeskPage = (): ReactElement => {
           <FillingGuide />
         </div>
       )}
+      <NotifiedRosterDialog record={opened} open={Boolean(opened)} onOpenChange={open=>{if(!open)setOpened(null)}}/>
     </div>
   );
 };

@@ -1,8 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import * as api from '@client/src/api/submissions';
 import type {
-  MarkFilledResponse, MyAssignmentListParams, SaveSubmissionRequest,
-  SaveSubmissionResponse, SubmissionListParams,
+  MarkFilledResponse, MyAssignmentListParams,
+   SubmissionListParams,
 } from '@shared/api.interface';
 
 export const COMPLETION_QUERY_KEY = ['completion-overview'] as const;
@@ -55,23 +55,6 @@ export const useMarkFilled = (id: string) => {
   const queryClient = useQueryClient();
   return useMutation<MarkFilledResponse, Error, void>({
     mutationFn: () => api.markFilled(id),
-    retry: false,
-    onSuccess: async () => {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['assignments'] }),
-        queryClient.invalidateQueries({ queryKey: MY_ASSIGNMENTS_QUERY_KEY }),
-        queryClient.invalidateQueries({ queryKey: COMPLETION_QUERY_KEY }),
-        queryClient.invalidateQueries({ queryKey: SUBMISSION_QUERY_KEY }),
-        queryClient.invalidateQueries({ queryKey: RECIPIENT_QUERY_KEY }),
-      ]);
-    },
-  });
-};
-
-export const useSaveSubmission = (id: string) => {
-  const queryClient = useQueryClient();
-  return useMutation<SaveSubmissionResponse, Error, SaveSubmissionRequest>({
-    mutationFn: (payload: SaveSubmissionRequest) => api.saveSubmission(id, payload),
     retry: false,
     onSuccess: async () => {
       await Promise.all([

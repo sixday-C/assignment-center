@@ -62,8 +62,9 @@ export class AssignmentRecipientService {
   async buildSeeds(
     people: AssignmentPersonDto[],
     extraRecipients: AssignmentExtraRecipientDto[],
+    verified?: Map<string,string|null>,
   ): Promise<RecipientSeed[]> {
-    const miaodaUserIds = await this.loadMiaodaUserIds(
+    const miaodaUserIds = verified??await this.loadMiaodaUserIds(
       people.map((person: AssignmentPersonDto) => person.personKey),
     );
 
@@ -168,14 +169,18 @@ export class AssignmentRecipientService {
       return;
     }
 
-    // 尚无提交：名单可自由重建（无提交行，删除不会丢失正文）
-    await executor
-      .delete(assignmentRecipient)
-      .where(eq(assignmentRecipient.assignmentId, assignmentId));
-    if (status !== 'published' || seeds.length === 0) return;
+    // 保留仍在名单内的行，防止旧版催报明细因外键级联丢失。
+    const removedIds=existing.filter(row=>!desiredByKey.has(row.recipientKey)).map(row=>row.id);
+    if(removedIds.length) {
+      await executor.delete(assignmentRecipient).where(inArray(assignmentRecipient.id,removedIds));
+    }
+    if(status!=='published'||seeds.length===0)return;
+    await this.updateDescriptions(executor,seeds,existingByKey,actorUserId);
+    const additions=seeds.filter(seed=>!existingByKey.has(seed.recipientKey));
+    if(!additions.length)return;
 
     await executor.insert(assignmentRecipient).values(
-      seeds.map((seed: RecipientSeed) => ({
+      additions.map((seed: RecipientSeed) => ({
         assignmentId,
         recipientKey: seed.recipientKey,
         personKey: seed.personKey,

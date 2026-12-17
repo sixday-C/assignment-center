@@ -11,8 +11,8 @@ interface NavItem {
 }
 
 const NAV_ITEMS: NavItem[] = [
-  { to: '/', label: '中台作业大厅', icon: LayoutDashboard, end: true },
-  { to: '/my', label: '小二我的作业台', icon: NotebookPen, end: false },
+  { to: '/', label: '作业大厅', icon: LayoutDashboard, end: true },
+  { to: '/my', label: '我的作业台', icon: NotebookPen, end: false },
   { to: '/records', label: '作业记录', icon: FileClock, end: false },
 ];
 
@@ -23,14 +23,14 @@ const Layout = () => {
   return (
     <div className="min-h-screen bg-background text-foreground">
       <header className="sticky top-0 z-30 border-b border-border bg-card/95 backdrop-blur">
-        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5 lg:h-16 lg:flex-nowrap lg:gap-6 lg:px-6 lg:py-0">
+        <div className="mx-auto flex max-w-[1280px] flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5 lg:h-16 lg:flex-nowrap lg:gap-6 lg:px-6 lg:py-0">
           <div className="flex min-w-0 shrink-0 items-center gap-2.5">
             <span className="grid size-8 shrink-0 place-items-center rounded-md bg-primary text-primary-foreground">
               <ClipboardList className="size-4" aria-hidden="true" />
             </span>
             <span className="font-display text-[16px]">作业中心</span>
           </div>
-          <div className="order-2 ml-auto flex shrink-0 items-center gap-2 lg:order-3 lg:ml-0">
+          <div className="order-2 ml-auto flex shrink-0 items-center gap-2 lg:order-3 lg:ml-auto">
             {onPublishPage ? null : (
               <Button asChild size="sm">
                 <NavLink to="/publish">发布作业</NavLink>
@@ -48,7 +48,7 @@ const Layout = () => {
                 end={item.end}
                 className={({ isActive }) =>
                   [
-                    'relative flex h-10 shrink-0 items-center gap-1.5 px-3 text-[13px] transition-colors duration-150 lg:h-16',
+                    'relative flex h-10 shrink-0 items-center gap-1.5 px-2 sm:px-3 text-[13px] transition-colors duration-150 lg:h-16',
                     isActive
                       ? 'font-semibold text-primary'
                       : 'text-muted-foreground hover:text-foreground',
@@ -74,7 +74,7 @@ const Layout = () => {
           </nav>
         </div>
       </header>
-      <main className="mx-auto max-w-[1440px] px-4 py-5 sm:px-6 sm:py-6">
+      <main className="mx-auto max-w-[1280px] px-4 py-5 sm:px-6 sm:py-6">
         <Outlet />
       </main>
     </div>

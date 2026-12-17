@@ -1,4 +1,4 @@
-import dayjs from 'dayjs';
+import {beijingInput} from '@shared/reminders';
 
 import {
   ASSIGNMENT_PRIORITY_LABELS,
@@ -32,7 +32,7 @@ export const TIME_OPTIONS: string[] = Array.from({ length: 48 }, (_, index) => {
 });
 
 export const formatDueAt = (dueAt: string | null): string =>
-  dueAt ? dayjs(dueAt).format('YYYY-MM-DD HH:mm') : '未设置';
+  dueAt ? beijingInput(dueAt).replace('T',' ') : '未设置';
 
 export const formatRecordTime = (iso: string): string =>
-  dayjs(iso).format('YYYY-MM-DD HH:mm');
+  beijingInput(iso).replace('T',' ');

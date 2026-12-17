@@ -1,540 +1,123 @@
-import { useMemo, useState } from 'react';
-import type { ReactElement } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Loader2, RotateCw } from 'lucide-react';
-
-import { readErrorMessage } from '@client/src/api/http';
-import AssignmentCompletion from '@client/src/components/AssignmentCompletion';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { toast } from 'sonner';
+import { Bell, Pencil } from 'lucide-react';
+import { readErrorMessage, requestApi } from '@client/src/api/http';
+import { fetchRecipientStatuses } from '@client/src/api/submissions';
 import { Button } from '@client/src/components/ui/button';
-import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@client/src/components/ui/dialog';
-import { Skeleton } from '@client/src/components/ui/skeleton';
-import { cn } from '@client/src/lib/utils';
-import { formatRecordTime } from '@client/src/pages/Assignment/lib/format';
-import { useAssignmentDetail } from '@client/src/pages/Assignment/lib/queries';
-import { useRecipientStatuses } from '@client/src/pages/submission/lib/queries';
-import {
-  NOTIFY_STATUS_LABELS,
-  type AssignmentExtraRecipientDto,
-  type AssignmentPersonDto,
-  type AssignmentRecordDto,
-  type AssignmentRecipientStatusDto,
-  type NotifyRecipientDto,
-} from '@shared/api.interface';
+import { Dialog, DialogHeader, DialogTitle, DialogDescription, DialogContent } from '@client/src/components/ui/dialog';
+import { Input } from '@client/src/components/ui/input';
+import AssignmentCompletion from '@client/src/components/AssignmentCompletion';
+import { useNotices } from '../../Assignment/lib/notices';
+import { useAssignmentDetail, useMe } from '../../Assignment/lib/queries';
+import { formatRecordTime } from '../../Assignment/lib/format';
+import type {AssignmentRecordDto} from '@shared/api.interface';
+import type {NotificationJob} from '@shared/reminders';
 
-interface NotifiedRosterDialogProps {
-  record: AssignmentRecordDto | null;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  onRetry: () => void;
-  retrying: boolean;
+const kinds={initial:'首次通知',manual:'手动催报',scheduled:'定时催报'};
+const states={draft:'草稿',waiting:'待执行',running:'发送中',done:'已执行',cancelled:'已取消'};
+const statuses={failed:'失败',sent:'成功',skipped:'已跳过',sending:'发送中',unknown:'结果未知',queued:'待处理'};
+interface Props {
+  open:boolean;
+  onOpenChange:(open:boolean)=>void;
+  record:AssignmentRecordDto|null;
 }
-
-interface RosterRow {
-  key: string;
-  name: string;
-  /** 名册小二的所属组，通讯录接收人为空 */
-  hint: string;
-  /** 名册小二展示部门，通讯录接收人展示来源 */
-  detail: string;
-  order: number;
-  result: NotifyRecipientDto | null;
+async function fetchAll(id:string) {
+ const pageSize=50;
+ const first=await fetchRecipientStatuses(id,{page:1,pageSize});
+ const rest=await Promise.all(Array.from({length:Math.ceil(first.total/pageSize)-1},(_,i)=>fetchRecipientStatuses(id,{page:i+2,pageSize})));
+ return [...first.items,...rest.flatMap(page=>page.items)];
 }
-
-interface RosterGroup {
-  id: string;
-  name: string;
-  rows: RosterRow[];
+function Progress({item}:{item:AssignmentRecordDto}){
+ const id=item.id,cache=useQueryClient();
+ const record=useAssignmentDetail(id).data??item;
+ const owner=useMe().data?.userId===record.createdByUserId;
+ const history=useNotices(id,true);
+ const people=useQuery({queryKey:['recipient-statuses',id,'all'],queryFn:()=>fetchAll(id),refetchInterval:15000});
+ const [historyView,setHistory]=useState(false);
+ const [excluded,setExcluded]=useState<string[]>([]);
+ const [search,setSearch]=useState('');
+ const [busy,setBusy]=useState(false);
+ const [selection,setSelection]=useState<{keys:string[],requestId:string}|null>(null);
+ const [onlyPending,setOnlyPending]=useState(true);
+ const lastSent=new Map<string,string>();
+ for(const job of [...(history.data??[])].reverse()) if(job.kind!=='initial') for(const result of job.results) if(result.status==='sent'&&result.at) lastSent.set(result.key,result.at);
+ const pending=(people.data??[]).filter(r=>!r.submittedAt);
+ const chosen=record.ended?[]:pending.filter(r=>!excluded.includes(r.recipientKey));
+ const visible=(onlyPending?pending:people.data??[]).filter(r=>[r.name,...r.groupNames,r.department,r.recipientKey].join(' ').includes(search.trim()));
+ const jobs=history.data??[];
+ const run=async (jobId?:string)=>{
+   if(busy||(!jobId&&!selection))return;
+   setBusy(true);
+   try{
+    const legacy=jobId==='legacy';
+    const url=`/api/assignments/${id}/`+(legacy?'notify':jobId?`notices/${jobId}/retry`:'notices');
+    const job=await requestApi<NotificationJob>({method:'POST',url,data:jobId?{}:selection});
+    setSelection(null);setHistory(true);
+    if(!legacy&&job.results.some(r=>r.status==='failed'||r.status==='unknown')) toast.warning('请核对本次发送结果');
+    else toast.success(jobId?'补发请求已处理':'催报请求已处理');
+   }catch(error){toast.error(readErrorMessage(error,'请求未完成，请先核对通知记录'))}
+   finally{
+    await Promise.all(['notices','assignments','recipient-statuses'].map(k=>cache.invalidateQueries({queryKey:[k]})));
+    setBusy(false);
+   }
+ };
+ return <>
+  <DialogHeader><DialogTitle className="break-words pr-6">{record.title}</DialogTitle>
+   <DialogDescription>第 {record.period} 期 · 数据来自成员本人确认</DialogDescription>
+  </DialogHeader>
+  <AssignmentCompletion completion={record.completion}/>
+  {owner&&<div className="flex gap-2"><Button size="sm" variant="outline" disabled={busy} onClick={async()=>{if(!window.confirm(record.ended?'重新开启这份作业？':'结束后停止确认和催报，取消未执行的计划。确定结束？'))return;setBusy(true);try{await requestApi({url:`/api/assignments/${id}/${record.ended?'reopen':'end'}`,method:'POST'});await cache.invalidateQueries();toast.success(record.ended?'已重新开启':'已结束')}catch(e){toast.error(readErrorMessage(e,'操作失败'))}finally{setBusy(false)}}}>{record.ended?'重新开启':'结束作业'}</Button><Button asChild variant="outline" size="sm"><Link to={`/publish?copy=${id}`}>复制作业</Link></Button></div>}
+  <div className="flex flex-wrap items-center gap-2 border-b pb-3">
+   <Button size="sm" variant={!historyView?'default':'ghost'} onClick={()=>setHistory(false)}>填报名单</Button>
+   <Button size="sm" variant={historyView?'default':'ghost'} onClick={()=>{setHistory(true);setSelection(null)}}>通知记录</Button>
+   {owner&&<Button size="sm" className="ml-auto" variant="outline" asChild><Link to={`/publish?edit=${id}`}><Pencil/>编辑作业</Link></Button>}
+  </div>
+  {historyView?<div className="max-h-[54dvh] space-y-3 overflow-y-auto text-[13px]">
+   {history.isError?<Button variant="ghost" onClick={()=>void history.refetch()}>读取失败，重试</Button>:history.isLoading?'正在读取…':<>
+    {!jobs.some(j=>j.kind==='initial')&&<div className="rounded-lg border bg-card p-3">
+      <p>{record.notify.message||'未发送首次通知'}</p>
+      {record.notify.recipients.map(r=><p key={r.personKey}>{r.name} · {statuses[r.status]} {r.error}</p>)}
+      {owner&&record.notify.failedCount>0&&<Button disabled={busy} size="sm" onClick={()=>void run('legacy')}>仅补发失败成员</Button>}
+    </div>}
+    {jobs.map(job=><details className="rounded-lg border bg-card p-3" key={job.id}>
+      <summary className="cursor-pointer">
+       <b>{kinds[job.kind]}</b> · {formatRecordTime(job.runAt)} · {states[job.state]}
+       {job.rule?.mode==='before'&&` · 截止前 ${job.rule.hours} 小时`}
+       {job.state==='done'&&<p className="mt-1 text-muted-foreground">{job.results.length?`成功 ${job.results.filter(r=>r.status==='sent').length} 人 · 失败 ${job.results.filter(r=>r.status==='failed').length} 人 · 跳过 ${job.results.filter(r=>r.status==='skipped').length} 人 · 未知 ${job.results.filter(r=>r.status==='unknown').length} 人`:'无人需要催报'}</p>}
+      </summary>
+      {job.results.map(r=><div key={r.key} className="mt-2 flex flex-wrap items-center gap-2 border-t pt-2">
+       <b>{r.name}</b><span>{statuses[r.status]}</span><span className="text-xs text-muted-foreground">{r.at?formatRecordTime(r.at):''} · 尝试 {r.attempts} 次</span>
+       {r.error&&<p className="w-full break-all text-xs text-status-mid">{r.error}</p>}
+      </div>)}
+      {job.state==='done'&&owner&&job.results.some(r=>r.status==='failed')&&<Button className="mt-3" size="sm" disabled={busy} onClick={()=>void run(job.id)}>仅补发失败成员</Button>}
+    </details>)}
+   </>}
+  </div>:<>
+   <div className="flex flex-wrap items-center gap-3 text-[13px]">
+    <Input className="h-8 min-w-32 flex-1" placeholder="搜索姓名或小组" value={search} onChange={e=>setSearch(e.target.value)}/>
+    <label className="flex items-center gap-1"><input type="checkbox" checked={onlyPending} onChange={e=>setOnlyPending(e.target.checked)}/>仅待填报</label>
+    {owner&&<button className="text-primary" disabled={!!selection} onClick={()=>setExcluded(chosen.length?pending.map(r=>r.recipientKey):[])}>{chosen.length?'全部取消':'全选待填报'}</button>}
+   </div>
+   <div className="max-h-[38dvh] divide-y overflow-y-auto rounded-lg border bg-card px-3 text-[13px]">
+    {people.isError?<Button variant="ghost" onClick={()=>void people.refetch()}>名单加载失败，请重试</Button>:people.isLoading?'正在读取…':!visible.length?<p className="p-4 text-center text-muted-foreground">没有符合条件的成员</p>:visible.map(r=>
+     <label key={r.recipientKey} className="flex items-center gap-2 py-3">
+      {owner&&<input aria-label={`催报 ${r.name}`} type="checkbox" className="size-4 shrink-0 accent-primary" disabled={record.ended||!!r.submittedAt||!!selection||busy}
+       checked={!r.submittedAt&&!excluded.includes(r.recipientKey)} onChange={e=>setExcluded(e.target.checked?excluded.filter(k=>k!==r.recipientKey):[...excluded,r.recipientKey])}/>}
+      <span className="min-w-0 flex-1"><b>{r.name}</b><small className="block break-words text-muted-foreground">{r.groupNames.join('、')||'通讯录'}{lastSent.get(r.recipientKey)?` · 上次催报 ${formatRecordTime(lastSent.get(r.recipientKey)!)}`:''}</small></span>
+      {!r.identityMapped?<span className="text-status-mid">账号待核对</span>:r.submittedAt?<span className="text-right text-status-published">{r.late?'逾期确认':'已填报'}<small className="block">{formatRecordTime(r.submittedAt)}</small></span>:'待填报'}
+     </label>)}
+   </div>
+   {owner&&(selection?<div className="space-y-2 text-sm"><p className="max-h-24 overflow-auto break-words">将发送飞书提醒给 {pending.filter(p=>selection.keys.includes(p.recipientKey)).map(p=>p.name).join('、')||'0 人'}。已确认者自动跳过。</p>
+    <div className="flex justify-end gap-2"><Button size="sm" variant="outline" disabled={busy} onClick={()=>setSelection(null)}>返回调整</Button><Button size="sm" disabled={busy} onClick={()=>void run()}>{busy?'发送中…':'确认发送催报'}</Button></div></div>:
+    <div className="flex flex-wrap items-center justify-between gap-2"><span className="text-xs text-muted-foreground">仅催未确认者，可取消勾选</span>
+     <Button size="sm" disabled={!chosen.length||people.isError} onClick={()=>{const next={keys:chosen.map(r=>r.recipientKey),requestId:crypto.randomUUID()};setSelection(next);void (async()=>{setBusy(true);try{const job=await requestApi<NotificationJob>({method:'POST',url:`/api/assignments/${id}/notices`,data:next});setSelection(null);setHistory(true);if(job.results.some(r=>r.status==='failed'||r.status==='unknown'))toast.warning('请核对发送结果');else toast.success('催报完成')}catch(e){toast.error(readErrorMessage(e,'请核对通知记录'))}finally{await cache.invalidateQueries();setBusy(false)}})()}}><Bell/>催报 {chosen.length} 人</Button></div>)}
+  </>}
+ </>;
 }
-
-/** 通讯录成员在通知结果里的 personKey 前缀：extra:<userId> */
-const EXTRA_RECIPIENT_KEY_PREFIX = 'extra:';
-const EXTRA_RECIPIENT_LABEL = '通讯录成员';
-const RECIPIENT_PAGE_SIZE = 20;
-
-interface RosterView {
-  groups: RosterGroup[];
-  total: number;
+export default function NotifiedRosterDialog({record,open,onOpenChange}:Props){
+ return <Dialog open={open} onOpenChange={onOpenChange}><DialogContent className="max-h-[92dvh] gap-3 overflow-y-auto bg-card p-4 sm:max-w-[650px] sm:p-6">
+ {open&&record&&<Progress key={record.id} item={record}/>}
+ </DialogContent></Dialog>
 }
-
-const buildRoster = (record: AssignmentRecordDto | null): RosterView => {
-  if (!record) return { groups: [], total: 0 };
-
-  const resultByKey = new Map<string, NotifyRecipientDto>(
-    record.notify.recipients.map((item: NotifyRecipientDto) => [
-      item.personKey,
-      item,
-    ]),
-  );
-  const extraNameByUserId = new Map<string, string>(
-    record.extraRecipients.map((item: AssignmentExtraRecipientDto) => [
-      item.userId,
-      item.name,
-    ]),
-  );
-  const groups: RosterGroup[] = [];
-  const groupIndex = new Map<string, RosterGroup>();
-  let order = 0;
-
-  record.people.forEach((person: AssignmentPersonDto) => {
-    const name = person.groupNames[0] ?? '未分组';
-    let group = groupIndex.get(name);
-    if (!group) {
-      group = { id: `roster-${name}`, name, rows: [] };
-      groupIndex.set(name, group);
-      groups.push(group);
-    }
-    order += 1;
-    group.rows.push({
-      key: person.personKey,
-      name: person.name,
-      hint: person.groupNames.join('、'),
-      detail: person.department,
-      order,
-      result: resultByKey.get(person.personKey) ?? null,
-    });
-  });
-
-  // 通讯录成员在通知结果里的 personKey 形如 extra:<userId>，展示时还原姓名
-  const extraRows: RosterRow[] = [];
-  const seenExtraKeys = new Set<string>();
-  const pushExtraRow = (personKey: string): void => {
-    if (seenExtraKeys.has(personKey)) return;
-    seenExtraKeys.add(personKey);
-    order += 1;
-    const userId = personKey.slice(EXTRA_RECIPIENT_KEY_PREFIX.length);
-    extraRows.push({
-      key: personKey,
-      name: extraNameByUserId.get(userId) ?? EXTRA_RECIPIENT_LABEL,
-      hint: '',
-      detail: EXTRA_RECIPIENT_LABEL,
-      order,
-      result: resultByKey.get(personKey) ?? null,
-    });
-  };
-  record.extraRecipients.forEach((item: AssignmentExtraRecipientDto) => {
-    pushExtraRow(`${EXTRA_RECIPIENT_KEY_PREFIX}${item.userId}`);
-  });
-  record.notify.recipients
-    .filter((item: NotifyRecipientDto) =>
-      item.personKey.startsWith(EXTRA_RECIPIENT_KEY_PREFIX),
-    )
-    .forEach((item: NotifyRecipientDto) => {
-      pushExtraRow(item.personKey);
-    });
-  if (extraRows.length > 0) {
-    groups.push({
-      id: 'extra-recipients',
-      name: EXTRA_RECIPIENT_LABEL,
-      rows: extraRows,
-    });
-  }
-
-  const total: number = record.people.length + extraRows.length;
-  return { groups, total };
-};
-
-/** 通知结果标签，只描述消息是否发出，不代表是否填报 */
-const NotifyStatusTag = ({
-  result,
-}: {
-  result: NotifyRecipientDto | null;
-}): ReactElement => {
-  if (!result) {
-    return (
-      <span className="shrink-0 rounded-full border border-border px-1.5 text-[10px] leading-4 text-muted-foreground">
-        待发送
-      </span>
-    );
-  }
-  if (result.status === 'sent') {
-    return (
-      <span className="shrink-0 rounded-full border border-status-published/30 bg-status-published/10 px-1.5 text-[10px] leading-4 text-status-published">
-        已发送
-      </span>
-    );
-  }
-  return (
-    <span className="shrink-0 rounded-full border border-destructive/40 bg-destructive/5 px-1.5 text-[10px] leading-4 text-destructive">
-      发送失败
-    </span>
-  );
-};
-
-const RosterGroups = ({ groups }: { groups: RosterGroup[] }): ReactElement => {
-  return (
-    <div className="space-y-4 pb-1">
-      {groups.map((group: RosterGroup) => (
-        <section key={group.id}>
-          <h4 className="flex items-baseline justify-between gap-3 border-b border-border pb-1.5">
-            <span className="text-[12px] font-medium text-foreground">
-              {group.name}
-            </span>
-            <span className="text-[11px] text-muted-foreground">
-              <span className="tnum">{group.rows.length}</span> 人
-            </span>
-          </h4>
-          <div className="mt-1">
-            {group.rows.map((row: RosterRow) => (
-              <div
-                key={`${group.id}-${row.key}`}
-                className="flex items-start gap-3 rounded-sm px-2 py-2 transition-colors duration-150 hover:bg-muted"
-              >
-                <span className="tnum mt-px w-5 shrink-0 text-right text-[11px] text-muted-foreground">
-                  {row.order}
-                </span>
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                    <span className="text-[13px] font-medium break-words text-foreground">
-                      {row.name}
-                    </span>
-                    {row.hint && (
-                      <span className="text-[11px] text-muted-foreground">
-                        {row.hint}
-                      </span>
-                    )}
-                    <NotifyStatusTag result={row.result} />
-                  </div>
-                  <p className="mt-0.5 truncate text-[11px] text-muted-foreground">
-                    {row.detail}
-                  </p>
-                  {row.result?.error ? (
-                    <p className="mt-0.5 text-[11px] break-words text-destructive">
-                      {row.result.error}
-                    </p>
-                  ) : null}
-                </div>
-              </div>
-            ))}
-          </div>
-        </section>
-      ))}
-    </div>
-  );
-};
-
-const SubmissionTag = ({
-  item,
-}: {
-  item: AssignmentRecipientStatusDto;
-}): ReactElement => {
-  if (item.submittedAt === null) {
-    return (
-      <span className="shrink-0 rounded-full border border-border px-1.5 text-[10px] leading-4 text-muted-foreground">
-        待填报
-      </span>
-    );
-  }
-  return (
-    <span className="shrink-0 rounded-full border border-status-published/30 bg-status-published/10 px-1.5 text-[10px] leading-4 text-status-published">
-      已填报
-    </span>
-  );
-};
-
-const SubmissionRowsSkeleton = (): ReactElement => {
-  return (
-    <div className="mt-1 space-y-2">
-      {Array.from({ length: 5 }).map((_, index: number) => (
-        <div key={index} className="space-y-1.5 px-2 py-2">
-          <Skeleton className="h-3.5 w-24" />
-          <Skeleton className="h-3 w-40" />
-        </div>
-      ))}
-    </div>
-  );
-};
-
-/** 真实应填名单与本人填报状态，分页读取，不参与通知状态展示 */
-const SubmissionProgress = ({
-  record,
-}: {
-  record: AssignmentRecordDto;
-}): ReactElement => {
-  const [page, setPage] = useState<number>(1);
-  const statusQuery = useRecipientStatuses(record.id, {
-    page,
-    pageSize: RECIPIENT_PAGE_SIZE,
-  });
-  const items: AssignmentRecipientStatusDto[] = statusQuery.data?.items ?? [];
-  const total: number =
-    statusQuery.data?.total ?? record.completion.expectedCount;
-  const totalPages: number = Math.max(
-    1,
-    Math.ceil(total / RECIPIENT_PAGE_SIZE),
-  );
-
-  return (
-    <section className="space-y-2">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h4 className="text-[12px] font-medium text-foreground">填报名单</h4>
-        <span className="tnum text-[11px] text-muted-foreground">
-          共 {total} 人
-        </span>
-      </div>
-
-      {statusQuery.isLoading ? (
-        <SubmissionRowsSkeleton />
-      ) : statusQuery.isError ? (
-        <div className="flex flex-col items-center gap-2 px-2 py-6 text-center">
-          <p className="text-[12px] break-words text-muted-foreground">
-            {readErrorMessage(statusQuery.error, '填报状态读取失败。')}
-          </p>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => void statusQuery.refetch()}
-          >
-            重试
-          </Button>
-        </div>
-      ) : items.length === 0 ? (
-        <p className="px-2 py-6 text-center text-[13px] text-muted-foreground">
-          {total === 0 ? '这份作业没有应填名单。' : '本页暂无名单。'}
-        </p>
-      ) : (
-        <ul className="mt-1">
-          {items.map((item: AssignmentRecipientStatusDto) => (
-            <li
-              key={item.recipientKey}
-              className="flex items-start gap-3 rounded-sm px-2 py-2 transition-colors duration-150 hover:bg-muted"
-            >
-              <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                  <span className="text-[13px] font-medium break-words text-foreground">
-                    {item.name}
-                  </span>
-                  {item.identityMapped ? null : (
-                    <span className="shrink-0 rounded-full border border-status-mid/30 bg-status-mid/10 px-1.5 text-[10px] leading-4 text-status-mid">
-                      身份待确认
-                    </span>
-                  )}
-                  {item.late && item.submittedAt ? (
-                    <span className="shrink-0 rounded-full border border-status-high/30 bg-status-high/10 px-1.5 text-[10px] leading-4 text-status-high">
-                      逾期确认
-                    </span>
-                  ) : null}
-                  <SubmissionTag item={item} />
-                </div>
-                <p className="mt-0.5 truncate text-[11px] text-muted-foreground">
-                  {item.department}
-                  {item.groupNames.length > 0
-                    ? ` · ${item.groupNames.join('、')}`
-                    : ''}
-                </p>
-                {item.submittedAt ? (
-                  <p className="tnum mt-0.5 text-[11px] text-muted-foreground">
-                    已填报 {formatRecordTime(item.submittedAt)}
-                  </p>
-                ) : null}
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
-
-      {statusQuery.isLoading || totalPages <= 1 ? null : (
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-          <span className="tnum text-[11px] text-muted-foreground">
-            第 {page} / {totalPages} 页
-          </span>
-          <div className="flex items-center gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={page <= 1 || statusQuery.isFetching}
-              onClick={() => setPage((value: number) => Math.max(1, value - 1))}
-            >
-              上一页
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={page >= totalPages || statusQuery.isFetching}
-              onClick={() =>
-                setPage((value: number) => Math.min(totalPages, value + 1))
-              }
-            >
-              下一页
-            </Button>
-          </div>
-        </div>
-      )}
-    </section>
-  );
-};
-
-const NotifiedRosterDialog = ({
-  record,
-  open,
-  onOpenChange,
-  onRetry,
-  retrying,
-}: NotifiedRosterDialogProps): ReactElement => {
-  const detailQuery = useAssignmentDetail(open ? record?.id ?? null : null);
-  const roster = useMemo<RosterView>(() => buildRoster(record), [record]);
-  const notify = record?.notify;
-  const failedCount = notify?.failedCount ?? 0;
-  const successCount = notify?.successCount ?? 0;
-  const published = record?.status === 'published';
-
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[calc(100dvh-2rem)] max-w-2xl flex-col overflow-hidden">
-        <DialogHeader>
-          <DialogTitle className="font-display text-[16px] leading-6">
-            名单与填报
-          </DialogTitle>
-          <DialogDescription className="text-[12px] break-words">
-            {record
-              ? `${record.title} · 第 ${record.period} 期`
-              : '这份作业的名单'}
-          </DialogDescription>
-        </DialogHeader>
-
-        {!record ? (
-          <p className="py-6 text-center text-[13px] text-muted-foreground">
-            这份作业没有名单。
-          </p>
-        ) : (
-          <>
-            {published ? (
-              <div className="space-y-2 rounded-lg border border-border bg-muted/40 px-3 py-2.5">
-                <div className="flex flex-wrap items-baseline justify-between gap-2">
-                  <h4 className="text-[12px] font-medium text-foreground">
-                    填报统计
-                  </h4>
-                  <span className="text-[11px] text-muted-foreground">
-                    按本人确认统计
-                  </span>
-                </div>
-                {detailQuery.isError ? (
-                  <div className="space-y-2" role="alert">
-                    <p className="text-[13px] text-destructive">
-                      {readErrorMessage(detailQuery.error, '填报统计读取失败，请重试。')}
-                    </p>
-                    <Button type="button" variant="outline" size="sm"
-                      onClick={() => void detailQuery.refetch()}>重试统计</Button>
-                  </div>
-                ) : (
-                  <AssignmentCompletion completion={detailQuery.data?.completion ?? record.completion} />
-                )}
-                <p className="text-[11px] break-words text-muted-foreground">
-                  打开填报链接不计入；以本人点「已填报」为准，历史正文记录计入已填报。
-                </p>
-              </div>
-            ) : null}
-
-            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto pr-1">
-              {published ? (
-                <SubmissionProgress key={record.id} record={record} />
-              ) : null}
-
-              <section className="space-y-2 border-t border-border pt-3">
-                <div className="flex flex-wrap items-baseline justify-between gap-2">
-                  <h4 className="text-[12px] font-medium text-foreground">
-                    通知明细
-                  </h4>
-                  {notify ? (
-                    <span className="rounded-full border border-border px-2 py-0.5 text-[11px] text-muted-foreground">
-                      {NOTIFY_STATUS_LABELS[notify.status]}
-                    </span>
-                  ) : null}
-                </div>
-
-                <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-[12px] text-muted-foreground">
-                  <span>
-                    应通知
-                    <b className="tnum ml-1 font-medium text-foreground">
-                      {roster.total}
-                    </b>
-                    人
-                  </span>
-                  <span>
-                    · 成功
-                    <b className="tnum ml-1 font-medium text-status-published">
-                      {successCount}
-                    </b>
-                  </span>
-                  <span>
-                    · 失败
-                    <b
-                      className={cn(
-                        'tnum ml-1 font-medium',
-                        failedCount > 0
-                          ? 'text-destructive'
-                          : 'text-foreground',
-                      )}
-                    >
-                      {failedCount}
-                    </b>
-                  </span>
-                </div>
-
-                {notify?.message ? (
-                  <p className="text-[11px] break-words text-muted-foreground">
-                    {notify.message}
-                  </p>
-                ) : null}
-
-                {roster.total === 0 ? (
-                  <p className="py-6 text-center text-[13px] text-muted-foreground">
-                    这次发布没有名单。
-                  </p>
-                ) : (
-                  <RosterGroups groups={roster.groups} />
-                )}
-              </section>
-            </div>
-
-            <DialogFooter className="shrink-0">
-              {published ? (
-                <Button asChild variant="outline" size="sm">
-                  <Link to={`/assignments/${record.id}/submit`}>
-                    查看填报
-                  </Link>
-                </Button>
-              ) : null}
-              {failedCount > 0 ? (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={retrying}
-                  onClick={onRetry}
-                >
-                  {retrying ? (
-                    <Loader2
-                      className="size-3.5 animate-spin"
-                      aria-hidden="true"
-                    />
-                  ) : (
-                    <RotateCw className="size-3.5" aria-hidden="true" />
-                  )}
-                  {retrying ? '重试中…' : `重试失败 ${failedCount} 人`}
-                </Button>
-              ) : null}
-              <DialogClose asChild>
-                <Button variant="outline" size="sm">
-                  关闭
-                </Button>
-              </DialogClose>
-            </DialogFooter>
-          </>
-        )}
-      </DialogContent>
-    </Dialog>
-  );
-};
-
-export default NotifiedRosterDialog;

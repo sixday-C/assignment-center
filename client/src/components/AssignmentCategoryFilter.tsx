@@ -1,65 +1,14 @@
-import { useMemo, type ReactElement } from 'react';
+import { ASSIGNMENT_CATEGORIES, ASSIGNMENT_CATEGORY_LABELS, type AssignmentCategory } from '@shared/api.interface';
 
-import { Button } from '@client/src/components/ui/button';
-import { Label } from '@client/src/components/ui/label';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@client/src/components/ui/select';
-import {
-  ASSIGNMENT_CATEGORIES,
-  ASSIGNMENT_CATEGORY_LABELS,
-  isAssignmentCategory,
-  type AssignmentCategory,
-} from '@shared/api.interface';
-
-interface AssignmentCategoryFilterProps {
-  id: string;
-  value: AssignmentCategory | 'all';
-  onChange: (value: AssignmentCategory | 'all') => void;
+interface Props { id:string;value:AssignmentCategory|'all';onChange:(v:AssignmentCategory|'all')=>void }
+export default function AssignmentCategoryFilter({id,value,onChange}:Props){
+ const options=['all',...ASSIGNMENT_CATEGORIES] as const;
+ return <div id={id} role="group" aria-label="作业类型" className="flex min-w-0 flex-wrap items-center gap-1">
+  {options.map(k=><button type="button" key={k} aria-pressed={value===k} data-assignment-category={k}
+   className={`flex items-center gap-1.5 rounded-md px-2.5 py-2 text-[13px] transition-colors sm:px-3 ${k===value?'bg-accent font-semibold text-primary':'text-muted-foreground hover:bg-muted hover:text-foreground'}`}
+   onClick={()=>onChange(k)}>
+   {k!=='all'&&<i className="size-1.5 rounded-full" style={{background:'var(--category-ink)'}}/>}
+   {k==='all'?'全部类型':ASSIGNMENT_CATEGORY_LABELS[k]}
+  </button>)}
+ </div>
 }
-
-const AssignmentCategoryFilter = ({
-  id,
-  value,
-  onChange,
-}: AssignmentCategoryFilterProps): ReactElement => {
-  const options: ReactElement[] = useMemo(
-    () => ASSIGNMENT_CATEGORIES.map((category: AssignmentCategory) => (
-      <SelectItem key={category} value={category}>
-        {ASSIGNMENT_CATEGORY_LABELS[category]}
-      </SelectItem>
-    )),
-    [],
-  );
-
-  return (
-    <div className="flex flex-wrap items-center gap-3">
-      <Label htmlFor={id} className="text-[13px]">作业类型</Label>
-      <Select
-        value={value}
-        onValueChange={(next: string) => {
-          if (next === 'all' || isAssignmentCategory(next)) onChange(next);
-        }}
-      >
-        <SelectTrigger id={id} className="w-[180px] bg-card text-[13px]">
-          <SelectValue placeholder="全部类型" />
-        </SelectTrigger>
-        <SelectContent>
-          <SelectItem value="all">全部类型</SelectItem>
-          {options}
-        </SelectContent>
-      </Select>
-      {value !== 'all' && (
-        <Button type="button" variant="ghost" size="sm" onClick={() => onChange('all')}>
-          清除筛选
-        </Button>
-      )}
-    </div>
-  );
-};
-
-export default AssignmentCategoryFilter;

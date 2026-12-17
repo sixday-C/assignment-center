@@ -1,3 +1,5 @@
+import {recommendedPriority} from '@shared/priority';
+import {composeDueAt} from '../lib/assignment';
 import { useState } from 'react';
 import dayjs from 'dayjs';
 import { CalendarIcon } from 'lucide-react';
@@ -41,6 +43,7 @@ import SectionCard from './SectionCard';
 
 interface BasicInfoCardProps {
   form: UseFormReturn<AssignmentFormValues>;
+  priorityManual:boolean; setPriorityManual:(value:boolean)=>void;
 }
 
 const RequiredMark = () => (
@@ -49,14 +52,16 @@ const RequiredMark = () => (
   </span>
 );
 
-const BasicInfoCard = ({ form }: BasicInfoCardProps) => {
+const BasicInfoCard = ({ form,priorityManual,setPriorityManual }: BasicInfoCardProps) => {
   const [dateOpen, setDateOpen] = useState(false);
+  const dueDate=form.watch("dueDate"),dueTime=form.watch("dueTime");
+  const recommendation=recommendedPriority(composeDueAt(dueDate,dueTime));
 
   return (
     <SectionCard
       index="01"
       title="作业信息"
-      description="作业名、期次与截止时间会写进通知"
+      description="草稿可暂时留空，发布前请补全必填项。"
     >
       <div className="space-y-4">
         <FormField
@@ -142,7 +147,7 @@ const BasicInfoCard = ({ form }: BasicInfoCardProps) => {
                 <FormLabel>
                   优先级 <RequiredMark />
                 </FormLabel>
-                <Select value={field.value} onValueChange={field.onChange}>
+                <Select value={priorityManual ? field.value : recommendation} onValueChange={(value)=>{field.onChange(value);setPriorityManual(true)}}>
                   <FormControl>
                     <SelectTrigger
                       onBlur={field.onBlur}
@@ -155,11 +160,12 @@ const BasicInfoCard = ({ form }: BasicInfoCardProps) => {
                   <SelectContent>
                       {ASSIGNMENT_PRIORITIES.map((priority) => (
                       <SelectItem key={priority} value={priority}>
-                        {PRIORITY_LABELS[priority]}
+                        {{high:"P0 · 两天内",medium:"P1 · 一周内",low:"P2 · 一周后"}[priority]}
                       </SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
+                <p className="text-xs text-muted-foreground">{priorityManual?<button type="button" onClick={()=>setPriorityManual(false)}>已手动设置 · 恢复自动推荐</button>:"按截止时间自动推荐"}</p>
                 <FormMessage />
               </FormItem>
             )}
@@ -218,7 +224,7 @@ const BasicInfoCard = ({ form }: BasicInfoCardProps) => {
             render={({ field }) => (
               <FormItem>
                 <FormLabel>
-                  截止时间 <RequiredMark />
+                  截止时间（北京） <RequiredMark />
                 </FormLabel>
                 <Select value={field.value} onValueChange={field.onChange}>
                   <FormControl>
@@ -249,7 +255,7 @@ const BasicInfoCard = ({ form }: BasicInfoCardProps) => {
           name="formLink"
           render={({ field }) => (
             <FormItem>
-              <FormLabel>填报链接（选填）</FormLabel>
+              <FormLabel>填报链接 <RequiredMark /></FormLabel>
               <FormControl>
                 <Input
                   placeholder="https://"
@@ -259,7 +265,7 @@ const BasicInfoCard = ({ form }: BasicInfoCardProps) => {
                 />
               </FormControl>
               <p className="text-[11px] break-words text-muted-foreground">
-                这条链接就是填报名单成员实际填写的地方；成员填完后回到本站作业详情点「已填报」确认。
+                填写完成后，成员需回到作业中心确认。
               </p>
               <FormMessage />
             </FormItem>

@@ -1,7 +1,7 @@
 /* eslint-disable */
 /** auto generated, do not edit */
 import { sql } from 'drizzle-orm';
-import { foreignKey, index, integer, jsonb, pgTable, text, uniqueIndex, uuid, varchar, customType } from "drizzle-orm/pg-core"
+import { foreignKey, index, integer, jsonb, pgTable, text, uniqueIndex, uuid, varchar, boolean, customType } from "drizzle-orm/pg-core"
 
 export const customTimestamptz = customType<{
   data: Date;
@@ -206,6 +206,8 @@ export const rosterPerson = pgTable("roster_person", {
 ]);
 
 export const assignment = pgTable("assignment", {
+  ended: boolean("ended").notNull().default(false),
+  priorityManual: boolean("priority_manual").notNull().default(true),
   id: uuid("id").primaryKey().defaultRandom(),
   title: varchar("title", { length: 120 }).notNull(),
   period: varchar("period", { length: 32 }).notNull(),

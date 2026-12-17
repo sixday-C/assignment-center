@@ -1,3 +1,4 @@
+import {recommendedPriority} from '@shared/priority';
 import {
   isAssignmentCategory,
   isAssignmentPriority,
@@ -96,11 +97,13 @@ export const toAssignmentRecordDto = (
   completion: AssignmentCompletionDto,
 ): AssignmentRecordDto => ({
   id: row.id,
+  ended: row.ended,
+  priorityManual: row.priorityManual,
   category: isAssignmentCategory(row.category) ? row.category : 'other',
   title: row.title,
   period: row.period,
   dueAt: row.dueAt ? row.dueAt.toISOString() : null,
-  priority: isAssignmentPriority(row.priority) ? row.priority : 'medium',
+  priority: row.priorityManual ? (isAssignmentPriority(row.priority) ? row.priority : 'medium') : recommendedPriority(row.dueAt),
   formLink: row.formLink,
   l3Ids: row.l3Ids ?? [],
   personKeys: row.personKeys ?? [],

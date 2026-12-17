@@ -30,7 +30,7 @@ export const assignmentSchema = z
     formLink: z
       .string()
       .trim()
-      .max(2048, '填报链接最多 2048 字符')
+      .min(1,'请填写外部填报链接').max(2048, '填报链接最多 2048 字符')
       .refine(
         (value) => value === '' || /^https?:\/\/\S+$/i.test(value),
         { message: '填报链接需以 http(s):// 开头' },
@@ -38,12 +38,7 @@ export const assignmentSchema = z
   })
   .superRefine((values, ctx) => {
     if (!values.dueDate) return;
-    const [hour, minute] = values.dueTime.split(':').map((part) => Number(part));
-    const dueAt = dayjs(values.dueDate)
-      .hour(hour)
-      .minute(minute)
-      .second(0)
-      .millisecond(0);
+    const dueAt=dayjs(composeDueAt(values.dueDate,values.dueTime));
     if (!dueAt.isAfter(dayjs())) {
       ctx.addIssue({
         code: 'custom',
@@ -67,13 +62,7 @@ export const DEFAULT_FORM_VALUES: AssignmentFormValues = {
 
 export const composeDueAt = (date: Date | null, time: string): string | null => {
   if (!date) return null;
-  const [hour, minute] = time.split(':').map((part) => Number(part));
-  return dayjs(date)
-    .hour(hour)
-    .minute(minute)
-    .second(0)
-    .millisecond(0)
-    .toISOString();
+  return new Date(dayjs(date).format('YYYY-MM-DD')+'T'+time+':00+08:00').toISOString();
 };
 
 interface SaveRequestParams {

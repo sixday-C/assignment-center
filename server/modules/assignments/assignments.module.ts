@@ -1,3 +1,5 @@
+import { ReminderService } from './reminder.service';
+import { RemindersController, ReminderAutomation } from './reminders.controller';
 import { Module } from '@nestjs/common';
 
 import { AssignmentCompletionService } from './assignment-completion.service';
@@ -16,13 +18,13 @@ import { RosterController } from './roster.controller';
   // 站内填报 controller 含 completion-overview / my 等静态路由，必须排在旧动态 :id 之前
   controllers: [
     AssignmentSubmissionController,
-    MeController,
+    MeController, RemindersController,
     AssignmentsController,
     RosterController,
     NotifyController,
   ],
   providers: [
-    AssignmentsService,
+    AssignmentsService, ReminderService, ReminderAutomation,
     PluginNotifyService,
     AssignmentCompletionService,
     AssignmentFilledService,

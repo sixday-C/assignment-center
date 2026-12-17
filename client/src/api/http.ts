@@ -38,7 +38,7 @@ interface ApiRequestConfig {
 }
 
 export const requestApi = async <T>(config: ApiRequestConfig): Promise<T> => {
-  const response = await axiosForBackend({ timeout: 30_000, ...config });
+  const response = await axiosForBackend({ timeout: 120_000, ...config });
   if (response.status === 403) {
     throw Object.assign(new Error('没有权限访问这份数据，请联系管理员'), { response });
   }

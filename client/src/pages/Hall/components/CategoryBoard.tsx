@@ -38,9 +38,9 @@ const CategoryBoard = ({
     <section className="rise space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0">
-          <h2 className="workbench-card-title">按类型看全部作业</h2>
+          <h2 className="workbench-card-title">全部作业</h2>
           <p className="mt-1 text-[12px] break-words text-muted-foreground">
-            完成率按本人确认「已填报」统计；点「去填报」打开填报链接，填完回来点已填报。
+            完成率仅统计站内确认。
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-2">

@@ -55,24 +55,9 @@ const SubmissionForm = ({
     <section className="workbench-panel p-4 sm:p-5">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
         <h2 className="workbench-card-title text-foreground">填报确认</h2>
-        <Badge
-          variant="outline"
-          className={
-            submitted
-              ? 'rounded-full border-status-published/30 bg-status-published/10 text-status-published'
-              : 'rounded-full border-status-draft/30 bg-status-draft/10 text-status-draft'
-          }
-        >
-          {submitted ? '已填报' : '待填报'}
-        </Badge>
-      </div>
-      <p className="mt-1 text-[12px] break-words text-muted-foreground">
-        填报在填报链接里完成；填完回到这里点「已填报」，本人状态与统计立即更新。
-      </p>
-
-      <div className="mt-3 rounded-md border border-primary/30 bg-accent/60 px-3 py-3">
+      </div><div className="mt-3 rounded-md border border-primary/30 bg-accent/60 px-3 py-3">
         <p className="text-[12px] font-medium text-foreground">
-          第一步 · 打开填报链接
+          第一步 · 在外部填写
         </p>
         {formLink ? (
           <UniversalLink
@@ -90,7 +75,7 @@ const SubmissionForm = ({
           </p>
         )}
         <p className="mt-1 text-[11px] break-words text-muted-foreground">
-          打开链接不算已填报；系统不会自动核验外部表单结果。
+          打开链接不会改变状态。系统不核验外部表单结果。
         </p>
       </div>
 
@@ -116,7 +101,7 @@ const SubmissionForm = ({
             </span>
           ) : (
             <span className="text-[12px] break-words text-muted-foreground">
-              在填报链接完成填写后，点按钮记录本人已填报
+              仅记录本人确认
             </span>
           )}
           {submitted && mySubmission?.late ? (

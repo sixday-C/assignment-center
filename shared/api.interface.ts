@@ -44,6 +44,7 @@ export const ASSIGNMENT_STATUS_LABELS: Record<AssignmentStatus, string> = {
 };
 
 export const NOTIFY_STATUSES = [
+  'not_requested',
   'pending',
   'sent',
   'partial',
@@ -55,6 +56,7 @@ export type NotifyStatus = (typeof NOTIFY_STATUSES)[number];
 export const isNotifyStatus = (v: string): v is NotifyStatus =>
   (NOTIFY_STATUSES as readonly string[]).includes(v);
 export const NOTIFY_STATUS_LABELS: Record<NotifyStatus, string> = {
+  not_requested: '未发送',
   pending: '待发送',
   sent: '已全部发送',
   partial: '部分失败',
@@ -114,6 +116,7 @@ export interface NotifyChannelStatusDto {
 
 /** 名册一行：某位小二在某个四级组里的归属，一人多组时有多行 */
 export interface RosterEntryDto {
+  accountId?: string | null;
   personKey: string;
   name: string;
   trackL3Id: string;
@@ -159,6 +162,7 @@ export interface SelfTestNotifyResponse {
 
 /** 「校验名单」入参：只传勾选人员的 personKey，服务端只读解析，不发消息 */
 export interface VerifyRosterRequest {
+  extraRecipientUserIds?:string[];
   personKeys: string[];
 }
 
@@ -197,6 +201,8 @@ export interface AssignmentExtraRecipientDto {
 }
 
 export interface AssignmentRecordDto {
+  ended:boolean;
+  priorityManual:boolean;
   id: string;
   category: AssignmentCategory;
   title: string;
@@ -221,6 +227,7 @@ export interface AssignmentRecordDto {
 }
 
 export interface AssignmentListResponse {
+  more?:boolean;
   items: AssignmentRecordDto[];
 }
 
@@ -230,13 +237,19 @@ export interface AssignmentDetailResponse {
 
 /** 后端按 personKeys / extraRecipientUserIds 解析并落快照，前端只提交名单键与表单字段 */
 export interface SaveAssignmentRequest {
+  priorityManual?:boolean;
+  notifyOnPublish?: boolean;
+  reminders?: import('./reminders').PlanRule[];
+  expectedKeys?: string[];
+  expectedIdentities?:string[];
+
   /** 省略时归入其他作业，兼容旧版保存请求 */
   category?: AssignmentCategory;
   title: string;
   period: string;
   dueAt: string | null;
   priority: AssignmentPriority;
-  /** 外部填报链接；省略或空串表示暂未提供链接，填写后回作业中心确认已填报 */
+  /** 外部填报链接，草稿可省略，发布必填 */
   formLink?: string;
   l3Ids: string[];
   personKeys: string[];
@@ -261,11 +274,6 @@ export const isSubmissionFilter = (value: string): value is SubmissionFilter =>
 export const SUBMISSION_FILTER_LABELS: Record<SubmissionFilter, string> = {
   all: '全部状态', pending: '待填报', submitted: '已填报',
 };
-
-export interface SaveSubmissionRequest {
-  /** 去除首尾空白后1–10000字符，不接收提交人或代填对象 */
-  content: string;
-}
 
 export const SUBMISSION_KINDS = ['content', 'external'] as const;
 export type SubmissionKind = (typeof SUBMISSION_KINDS)[number];
@@ -300,13 +308,13 @@ export interface SubmissionContextDto {
   mySubmission: SubmissionDto | null;
 }
 
-export interface SaveSubmissionResponse {
+export interface MarkFilledResponse {
   item: SubmissionDto;
   completion: AssignmentCompletionDto;
 }
 
 /** POST /api/assignments/:id/filled，无请求体；仅本人确认，重复请求保留原记录和首次时间 */
-export interface MarkFilledResponse extends SaveSubmissionResponse {}
+
 
 export interface SubmissionListResponse {
   items: SubmissionSummaryDto[];

@@ -1,11 +1,12 @@
+import {useMe} from '../../Assignment/lib/queries';
 import type { ReactElement } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowRight,
   CalendarClock,
-  CheckCircle2,
+
   Clock,
-  Send,
+
   Users,
 } from 'lucide-react';
 
@@ -31,6 +32,7 @@ import {
 } from '@shared/api.interface';
 
 const NOTIFY_BADGE_CLASS: Record<NotifyStatus, string> = {
+  not_requested: 'border-status-draft/30 bg-status-draft/10 text-status-draft',
   pending: 'border-status-draft/30 bg-status-draft/10 text-status-draft',
   sent: 'border-status-published/30 bg-status-published/10 text-status-published',
   partial: 'border-status-mid/30 bg-status-mid/10 text-status-mid',
@@ -50,6 +52,7 @@ const RecordCard = ({
   trackNames,
   onOpenRoster,
 }: RecordCardProps): ReactElement => {
+  const owner=useMe().data?.userId===record.createdByUserId;
   const isDraft = record.status === 'draft';
   const { notify } = record;
   const timeLabel = isDraft ? '创建' : '发布';
@@ -59,8 +62,8 @@ const RecordCard = ({
 
   return (
     <article className="rise workbench-panel border border-border p-4 transition duration-150 hover:border-primary/40 hover:shadow-md sm:p-5">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0 flex-1 space-y-2">
+      <div className="flex flex-col items-start justify-between gap-3 sm:flex-row">
+        <div className="min-w-0 sm:flex-1 space-y-2">
           <div className="flex flex-wrap items-center gap-1.5">
             <Badge
               variant="outline"
@@ -76,7 +79,7 @@ const RecordCard = ({
                   NOTIFY_BADGE_CLASS[notify.status],
                 )}
               >
-                {NOTIFY_STATUS_LABELS[notify.status]}
+                首次通知 · {NOTIFY_STATUS_LABELS[notify.status]}
               </Badge>
             )}
             <AssignmentCategoryBadge category={record.category} />
@@ -100,15 +103,17 @@ const RecordCard = ({
           </h3>
         </div>
 
-        {isDraft ? (
+        {isDraft ? (owner?(
           <Button asChild variant="outline" size="sm">
             <Link to={`/publish?draft=${record.id}`}>
               继续编辑
               <ArrowRight className="size-3.5" aria-hidden="true" />
             </Link>
-          </Button>
+          </Button>):<details className="text-sm"><summary>查看草稿</summary><p className="max-w-sm break-all">{record.formLink}</p><p className="max-w-sm break-words">{[...record.people,...record.extraRecipients].map(r=>r.name).join("、")}</p></details>
         ) : (
           <div className="flex flex-wrap items-center gap-2">
+            {owner&&<Button asChild variant="outline" size="sm"><Link to={`/publish?edit=${record.id}`}>编辑作业</Link></Button>}
+            {owner&&<Button asChild variant="outline" size="sm"><Link to={`/publish?copy=${record.id}`}>复制作业</Link></Button>}
             <Button asChild size="sm">
               <Link to={`/assignments/${record.id}/submit`}>查看填报</Link>
             </Button>
@@ -118,7 +123,7 @@ const RecordCard = ({
               onClick={() => onOpenRoster(record)}
             >
               <Users className="size-3.5" aria-hidden="true" />
-              查看名单
+              {owner?"名单与催报":"查看名单"}
             </Button>
           </div>
         )}
@@ -152,37 +157,7 @@ const RecordCard = ({
             {formatDueAt(record.dueAt)}
           </span>
         </span>
-        <span className="flex items-center gap-1.5">
-          <Users className="size-3.5" aria-hidden="true" />
-          应填
-          <span className="tnum text-foreground">
-            {record.completion.expectedCount}
-          </span>
-          人
-        </span>
-        {isDraft ? null : (
-          <>
-            <span className="flex items-center gap-1.5">
-              <CheckCircle2 className="size-3.5" aria-hidden="true" />
-              成功
-              <span className="tnum text-foreground">{notify.successCount}</span>
-            </span>
-            <span className="flex items-center gap-1.5">
-              <Send className="size-3.5" aria-hidden="true" />
-              失败
-              <span
-                className={cn(
-                  'tnum',
-                  notify.failedCount > 0
-                    ? 'font-medium text-destructive'
-                    : 'text-foreground',
-                )}
-              >
-                {notify.failedCount}
-              </span>
-            </span>
-          </>
-        )}
+        {isDraft&&<span>已选 {record.notifiedCount} 人</span>}
         <span className="flex items-center gap-1.5">
           <Clock className="size-3.5" aria-hidden="true" />
           {timeLabel}
@@ -190,7 +165,7 @@ const RecordCard = ({
         </span>
       </div>
 
-      {isDraft ? null : notify.message ? (
+      {isDraft || (notify.status==="pending"||notify.status==="not_requested") ? null : notify.message ? (
         <p className="mt-2 text-[11px] break-words text-muted-foreground">
           {notify.message}
         </p>

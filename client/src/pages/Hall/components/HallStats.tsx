@@ -1,3 +1,4 @@
+import {CalendarClock,Layers3,ChartPie,UsersRound} from 'lucide-react';
 import type { ReactElement } from 'react';
 
 import { readErrorMessage } from '@client/src/api/http';
@@ -55,25 +56,11 @@ const HallStats = (): ReactElement => {
 
   const rateText: string =
     overview.rate === null ? '—' : `${overview.rate}%`;
-  const completionHint: string =
-    overview.expectedCount === 0
-      ? `已发布 ${overview.publishedCount} 份，暂无应填人员`
-      : `应填 ${overview.expectedCount} 人 · 已填报 ${overview.submittedCount} 人 · 待填报 ${overview.pendingCount} 人`;
-
-  return (
-    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-      <StatCard
-        label="整体完成率"
-        value={rateText}
-        hint={completionHint}
-      />
-      <StatCard
-        label="今日截止"
-        value={String(overview.dueTodayCount)}
-        hint={`北京时间今天截止的作业；全部已发布 ${overview.publishedCount} 份`}
-      />
-    </div>
-  );
+  return <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 sm:gap-4">
+   <StatCard label="已发布作业" value={String(overview.publishedCount)} hint="全部作业类型" icon={Layers3} tone="bg-accent text-primary"/>
+   <StatCard label="今日截止" value={String(overview.dueTodayCount)} hint="按北京时间统计" icon={CalendarClock} tone="bg-status-mid/10 text-status-mid"/>
+   <StatCard label="待填报人次" value={String(overview.pendingCount)} hint={`应填 ${overview.expectedCount} 人次`} icon={UsersRound} tone="bg-priority-p0/10 text-priority-p0"/>
+   <StatCard label="整体完成率" value={rateText} hint={`已确认 ${overview.submittedCount} 人次`} icon={ChartPie} tone="bg-status-published/10 text-status-published"/>
+  </div>
 };
-
 export default HallStats;

@@ -29,7 +29,7 @@ const ExtraRecipientPicker = ({
     <SectionCard
       index="03"
       title="通讯录添加成员"
-      description="从通讯录选人，和赛道小组一样计入本次填报名单，同样收到通知"
+      description="同一账号只计入名单一次"
       action={
         <UserSelect
           multiple
@@ -58,7 +58,7 @@ const ExtraRecipientPicker = ({
         <div className="rounded-md border border-dashed border-border bg-muted/40 px-4 py-4 text-center">
           <p className="text-[12px] font-medium">还没有从通讯录添加成员</p>
           <p className="mt-1 text-[12px] break-words text-muted-foreground">
-            不添加也能正常发布，名单里只有赛道小组勾选的小二。
+            可添加其他赛道或协作部门的成员。
           </p>
         </div>
       ) : (

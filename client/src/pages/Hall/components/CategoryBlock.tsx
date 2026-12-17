@@ -1,6 +1,6 @@
 import type { ReactElement } from 'react';
 import { Link } from 'react-router-dom';
-import { CalendarClock, Users } from 'lucide-react';
+import { CalendarClock } from 'lucide-react';
 
 import AssignmentCompletion, {
   AssignmentRosterSyncHint,
@@ -47,8 +47,8 @@ const CategoryBlock = ({
           暂无该类作业
         </p>
       ) : (
-        <ul className="mt-3 grid grid-cols-1 gap-4 lg:grid-cols-2">
-          {bucket.records.map((record: AssignmentRecordDto) => (
+        <div className="space-y-4">{(['high','medium','low'] as const).map(priority=>{const group=bucket.records.filter(r=>r.priority===priority);return group.length?<div key={priority}><h4 className="mb-2 mt-4 text-sm font-semibold">{priorityCode(priority)} · {priority==='high'?'两天内推荐':priority==='medium'?'一周内推荐':'一周后推荐'}</h4><ul className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          {group.map((record: AssignmentRecordDto) => (
             <li
               key={record.id}
               className="workbench-panel flex flex-col gap-3 p-4 transition duration-150 hover:border-primary/30 hover:shadow-sm"
@@ -70,7 +70,7 @@ const CategoryBlock = ({
                 </span>
               </div>
 
-              <p className="text-[14px] font-medium break-words text-foreground">
+              <p className="text-[16px] font-semibold break-words text-foreground">
                 {record.title}
               </p>
 
@@ -82,14 +82,7 @@ const CategoryBlock = ({
                     {formatDueAt(record.dueAt)}
                   </span>
                 </span>
-                <span className="flex items-center gap-1">
-                  <Users className="size-3.5" aria-hidden="true" />
-                  应填
-                  <span className="tnum text-foreground">
-                    {record.completion.expectedCount}
-                  </span>
-                  人
-                </span>
+
               </div>
 
               <AssignmentCompletion completion={record.completion} />
@@ -98,7 +91,7 @@ const CategoryBlock = ({
               <div className="flex flex-wrap items-center gap-2 sm:justify-end">
                 <Button asChild size="sm">
                   <Link to={`/assignments/${record.id}/submit`}>
-                    去填报
+                    作业详情
                   </Link>
                 </Button>
                 <Button
@@ -108,12 +101,12 @@ const CategoryBlock = ({
                   className="border border-border hover:text-primary"
                   onClick={() => onOpenRoster(record)}
                 >
-                  看明细
+                  查看进度
                 </Button>
               </div>
             </li>
           ))}
-        </ul>
+        </ul></div>:null})}</div>
       )}
     </section>
   );

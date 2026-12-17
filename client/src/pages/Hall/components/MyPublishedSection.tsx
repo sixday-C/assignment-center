@@ -1,6 +1,6 @@
 import type { ReactElement } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, CalendarClock, Users } from 'lucide-react';
+import { ArrowRight, CalendarClock } from 'lucide-react';
 
 import AssignmentCategoryBadge from '@client/src/components/AssignmentCategoryBadge';
 import AssignmentCompletion, {
@@ -118,11 +118,11 @@ const MyPublishedSection = ({
                     NOTIFY_TAG_CLASS[record.notify.status],
                   )}
                 >
-                  {NOTIFY_STATUS_LABELS[record.notify.status]}
+                  首次通知 · {NOTIFY_STATUS_LABELS[record.notify.status]}
                 </Badge>
               </div>
 
-              <p className="text-[14px] font-medium break-words text-foreground">
+              <p className="text-[16px] font-semibold break-words text-foreground">
                 {record.title}
               </p>
 
@@ -134,14 +134,7 @@ const MyPublishedSection = ({
                     {formatDueAt(record.dueAt)}
                   </span>
                 </span>
-                <span className="flex items-center gap-1">
-                  <Users className="size-3.5" aria-hidden="true" />
-                  应填
-                  <span className="tnum text-foreground">
-                    {record.completion.expectedCount}
-                  </span>
-                  人
-                </span>
+
               </div>
 
               <AssignmentCompletion completion={record.completion} />
@@ -150,7 +143,7 @@ const MyPublishedSection = ({
               <div className="flex flex-wrap items-center justify-end gap-2">
                 <Button asChild size="sm">
                   <Link to={`/assignments/${record.id}/submit`}>
-                    看填报
+                    作业详情
                   </Link>
                 </Button>
                 <Button
@@ -159,7 +152,7 @@ const MyPublishedSection = ({
                   size="sm"
                   onClick={() => onOpenRoster(record)}
                 >
-                  看明细
+                  进度与催报
                 </Button>
               </div>
             </li>

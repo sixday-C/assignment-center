@@ -102,7 +102,7 @@ const SubmissionPage = (): ReactElement => {
 
   const assignment: AssignmentRecordDto = context.assignment;
   const completion: AssignmentCompletionDto =
-    localEntry?.completion ?? assignment.completion;
+    localEntry && !serverSubmission ? localEntry.completion : assignment.completion;
   const assignmentView: AssignmentRecordDto = { ...assignment, completion };
   const dueOverdue: boolean = isDueOverdue(assignment.dueAt);
 
@@ -150,7 +150,7 @@ const SubmissionPage = (): ReactElement => {
               {formatDueAt(assignment.dueAt)}
             </span>
           </span>
-          {mySubmission ? (
+          {!context.canSubmit?null:mySubmission ? (
             <Badge
               variant="outline"
               className="rounded-full border-status-published/30 bg-status-published/10 text-status-published"
@@ -181,11 +181,10 @@ const SubmissionPage = (): ReactElement => {
           ) : (
             <section className="workbench-panel p-4 sm:p-5">
               <h2 className="workbench-card-title text-foreground">
-                不在本次填报名单
+                {assignment.ended?'作业已结束':'不在本次填报名单'}
               </h2>
               <p className="mt-2 text-[13px] break-words text-muted-foreground">
-                你不在这次作业的填报名单里，因此没有确认入口。
-                如果这份作业确实应该由你填写，请联系发布人补进名单。
+                {assignment.ended?'作业已结束。如需补填，请联系发布人重新开启。':'你不在本次填报名单中，名单有误请联系发布人。'}
               </p>
             </section>
           )}
@@ -204,8 +203,8 @@ const SubmissionPage = (): ReactElement => {
       <SubmissionListPanel
         assignmentId={assignmentId}
         canView={context.canViewSubmissions}
-        title="同一作业的填报记录"
-        description="只读查看同作业成员的填报记录；外链确认只记录本人已填报，不含外部表单内容。"
+        title="填报记录"
+        description="仅展示站内记录，不包含外部表单结果。"
         emptyDescription="这份作业还没有人确认已填报。"
         pageSize={5}
       />

@@ -25,6 +25,7 @@ import type { TrackGroup } from '../types';
 import RosterList from './RosterList';
 
 interface RosterPanelProps {
+  editing:boolean;locked:boolean;
   roster: RosterIndex;
   peopleCount: number;
   rosterCount: number;
@@ -50,7 +51,7 @@ interface RosterPanelProps {
   onVerify: () => void;
 }
 
-const RosterPanel = ({
+const RosterPanel = ({editing,locked,
   roster,
   peopleCount,
   rosterCount,
@@ -81,7 +82,7 @@ const RosterPanel = ({
     const copied = await copyTextToClipboard(copyText);
     if (copied) {
       toast.success('名单已复制', {
-        description: `已复制 ${selectedIds.size} 个姓名，一人一行。`,
+        description: `已复制 ${peopleCount} 个姓名，一人一行。`,
       });
       return;
     }
@@ -91,7 +92,7 @@ const RosterPanel = ({
   };
 
   return (
-    <aside className="min-w-0 lg:sticky lg:top-[76px] lg:self-start">
+    <aside className="min-w-0 lg:sticky lg:top-[76px] lg:max-h-[calc(100dvh-90px)] lg:self-start lg:overflow-y-auto">
       <div className="workbench-panel overflow-hidden">
         <div className="workbench-zone-blue px-4 py-4 sm:px-5">
           <div className="flex items-center justify-between gap-2">
@@ -113,7 +114,7 @@ const RosterPanel = ({
             {extraRecipients.length > 0
               ? ` · 通讯录成员 ${extraRecipients.length} 人`
               : ''}
-            <span className="block">两种来源都是填报名单成员，同样收到通知</span>
+            <span className="block">按账号合并重复成员</span>
           </p>
           {trackCounts.length > 0 && rosterCount > 0 ? (
             <>
@@ -156,7 +157,7 @@ const RosterPanel = ({
           ) : null}
         </div>
 
-        <div className="border-t border-border px-4 py-3 sm:px-5">
+        <fieldset disabled={locked} className="min-w-0"><div className="border-t border-border px-4 py-3 sm:px-5">
           <div className="flex items-center gap-2">
             <div className="relative min-w-0 flex-1">
               <Search
@@ -188,7 +189,7 @@ const RosterPanel = ({
               variant="ghost"
               size="sm"
               className="h-7 gap-1.5 px-1.5 text-[11px] text-primary"
-              disabled={selectedIds.size === 0}
+              disabled={!peopleCount||extraRecipients.some(r=>!r.name)}
               onClick={() => void handleCopy()}
             >
               <Copy className="size-3.5" aria-hidden="true" />
@@ -257,7 +258,7 @@ const RosterPanel = ({
           />
         </div>
 
-        <div className="border-t border-border px-4 py-3 sm:px-5">
+        </fieldset><div className="border-t border-border px-4 py-3 sm:px-5">
           {peopleError ? (
             <p className="mb-2 text-[12px] text-destructive" role="alert">
               {peopleError}
@@ -279,7 +280,7 @@ const RosterPanel = ({
             variant="ghost"
             size="sm"
             className="mb-2 w-full gap-1.5"
-            disabled={verifying || selectedIds.size === 0}
+            disabled={verifying || !peopleCount}
             onClick={onVerify}
           >
             <ShieldCheck className="size-3.5" aria-hidden="true" />
@@ -311,21 +312,21 @@ const RosterPanel = ({
                 </ul>
               ) : (
                 <p className="mt-1 text-[11px] text-status-published">
-                  勾选人员全部可接收机器人消息。
+                  名单账号已核对，实际送达请查看通知记录。
                 </p>
               )}
             </div>
           ) : null}
           <p className="mb-2 text-[11px] break-words text-muted-foreground">
-            仅发给我测试只发你本人；校验只查勾选人员，不发消息。
+            校验名单不会发消息。
           </p>
-          <div className="grid grid-cols-2 gap-2">
+          <div className={editing?"grid gap-2":"grid grid-cols-2 gap-2"}>
             <Button
               type="button"
               variant="outline"
               className="min-w-0"
               disabled={saving}
-              onClick={onSaveDraft}
+              style={editing?{display:"none"}:undefined} onClick={onSaveDraft}
             >
               {saving ? '保存中…' : '保存草稿'}
             </Button>
@@ -335,12 +336,12 @@ const RosterPanel = ({
               disabled={saving}
               onClick={onPublish}
             >
-              {saving ? '处理中…' : '发布并通知'}
+              {saving ? '处理中…' : editing?'核对修改':'核对并发布'}
             </Button>
           </div>
           {channel?.available ? (
             <p className="mt-2 text-[11px] break-words text-muted-foreground">
-              发布后立即给填报名单内 {peopleCount} 人发送飞书单聊提醒，成员填完后回站自己点「已填报」。
+              {editing?'不会重新发送首次通知。':'默认不发消息，可在「飞书通知」中开启。'}
             </p>
           ) : null}
           {channel && !channel.available ? (
@@ -358,7 +359,7 @@ const RosterPanel = ({
           ) : null}
           {missingEmailCount > 0 ? (
             <p className="mt-1 text-[11px] text-status-mid">
-              {missingEmailCount} 人缺少企业邮箱，发布会发送失败
+              {missingEmailCount} 人缺少企业邮箱，请先核对账号
             </p>
           ) : null}
         </div>

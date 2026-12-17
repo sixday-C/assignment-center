@@ -20,6 +20,7 @@ export const PRIORITY_TAG_CLASS: Record<AssignmentPriority, string> = {
 };
 
 export const NOTIFY_TAG_CLASS: Record<NotifyStatus, string> = {
+  not_requested: 'border-status-draft/30 bg-status-draft/10 text-status-draft',
   pending: 'border-status-draft/30 bg-status-draft/10 text-status-draft',
   sent: 'border-status-published/30 bg-status-published/10 text-status-published',
   partial: 'border-status-mid/30 bg-status-mid/10 text-status-mid',

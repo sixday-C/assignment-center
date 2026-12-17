@@ -51,11 +51,12 @@ export const fetchRoster = async (): Promise<RosterEntryDto[]> => {
 };
 
 export const fetchAssignments = async (): Promise<AssignmentRecordDto[]> => {
-  const data = await requestApi<AssignmentListResponse>({
-    url: '/api/assignments',
-    method: 'GET',
-  });
-  return data.items;
+  const rows=new Map<string,AssignmentRecordDto>();
+  for(let page=1;;page++){
+    const data=await requestApi<AssignmentListResponse>({url:`/api/assignments?page=${page}`,method:'GET'});
+    for(const item of data.items)rows.set(item.id,item);
+    if(!data.more)return [...rows.values()];
+  }
 };
 
 export const fetchAssignment = async (

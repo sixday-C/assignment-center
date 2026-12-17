@@ -1,11 +1,11 @@
 import {
-  Body,
+
   Controller,
   Get,
   Param,
   ParseUUIDPipe,
   Post,
-  Put,
+
   Query,
   Req,
 } from '@nestjs/common';
@@ -17,7 +17,7 @@ import type {
   CompletionOverviewDto,
   MarkFilledResponse,
   MyAssignmentListResponse,
-  SaveSubmissionResponse,
+
   SubmissionContextDto,
   SubmissionDetailResponse,
   SubmissionListResponse,
@@ -31,7 +31,7 @@ import {
   MyAssignmentQueryDto,
   SubmissionListQueryDto,
 } from './dto/submission-query.dto';
-import { SaveSubmissionDto } from './dto/save-submission.dto';
+
 import type { AssignmentActor } from './types';
 
 const toActor = (req: Request): AssignmentActor => ({
@@ -72,15 +72,6 @@ export class AssignmentSubmissionController {
     @Req() req: Request,
   ): Promise<SubmissionContextDto> {
     return this.submissionService.getContext(id, toActor(req));
-  }
-
-  @Put(':id/submission')
-  save(
-    @Param('id', ParseUUIDPipe) id: string,
-    @Req() req: Request,
-    @Body() dto: SaveSubmissionDto,
-  ): Promise<SaveSubmissionResponse> {
-    return this.submissionService.saveSubmission(id, toActor(req), dto.content);
   }
 
   /** 本人确认外链已填报：无请求体，重复请求返回原记录 */

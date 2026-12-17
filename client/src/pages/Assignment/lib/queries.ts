@@ -80,7 +80,7 @@ export const useRetryNotify = () => {
     retry: false,
     onSuccess: (record: AssignmentRecordDto) => {
       queryClient.setQueryData(['assignments', record.id], record);
-      void queryClient.invalidateQueries({ queryKey: ASSIGNMENTS_QUERY_KEY });
+      void queryClient.invalidateQueries();
     },
   });
 };
@@ -101,7 +101,7 @@ export const useSaveAssignment = () => {
     retry: false,
     onSuccess: (record: AssignmentRecordDto) => {
       queryClient.setQueryData(['assignments', record.id], record);
-      void queryClient.invalidateQueries({ queryKey: ASSIGNMENTS_QUERY_KEY });
+      void queryClient.invalidateQueries();
     },
   });
 };

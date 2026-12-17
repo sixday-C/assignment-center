@@ -66,7 +66,7 @@ export class AssignmentFilledService {
         throw new NotFoundException('作业不存在或已被删除');
       }
       const assignmentRow: AssignmentRow = assignmentRows[0];
-      if (assignmentRow.status !== 'published') {
+      if (assignmentRow.status !== 'published' || assignmentRow.ended) {
         throw new ForbiddenException('作业尚未发布，不能确认已填报');
       }
 

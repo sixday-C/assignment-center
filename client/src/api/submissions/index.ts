@@ -4,8 +4,8 @@ import type {
   MarkFilledResponse,
   MyAssignmentListParams,
   MyAssignmentListResponse,
-  SaveSubmissionRequest,
-  SaveSubmissionResponse,
+
+
   SubmissionContextDto,
   SubmissionDetailResponse,
   SubmissionListParams,
@@ -41,13 +41,6 @@ export const fetchMyAssignments = (
 export const fetchSubmissionContext = (id: string, signal?: AbortSignal): Promise<SubmissionContextDto> =>
   requestApi<SubmissionContextDto>({
     url: `/api/assignments/${id}/submission-context`, method: 'GET', signal,
-  });
-
-export const saveSubmission = (
-  id: string, payload: SaveSubmissionRequest,
-): Promise<SaveSubmissionResponse> =>
-  requestApi<SaveSubmissionResponse>({
-    url: `/api/assignments/${id}/submission`, method: 'PUT', data: payload,
   });
 
 /** 本人确认已填报：无请求体，服务端幂等，不覆盖历史正文 */

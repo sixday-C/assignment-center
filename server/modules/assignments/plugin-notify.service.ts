@@ -47,6 +47,7 @@ export interface RecipientResolution {
 }
 
 export interface CardSendResult {
+  unknown?:boolean;
   ok: boolean;
   error: string | null;
 }
@@ -136,7 +137,8 @@ export class PluginNotifyService {
           body,
           formUrl,
         });
-      return narrowSendOutput(output);
+      const result=narrowSendOutput(output);
+      return {...result, unknown:!result.ok && (output as {success?:unknown}|null)?.success!==false};
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error);
       this.logger.error(
@@ -145,7 +147,8 @@ export class PluginNotifyService {
       );
       return {
         ok: false,
-        error: `MESSAGE_SEND_FAILED 消息发送失败：${detail}`,
+        unknown:true,
+        error:'消息通道异常，送达结果未知，请人工核对',
       };
     }
   }
@@ -215,7 +218,7 @@ export class PluginNotifyService {
         users.forEach((user, userIndex: number) => {
           const id = batch[userIndex];
           const name = user?.name?.zh_cn ?? user?.name?.en_us ?? '';
-          if (id && name) nameByUserId.set(id, name);
+          if (id && name && user?.miaodaUserID===id) nameByUserId.set(id, name);
         });
       } catch (error) {
         const detail = error instanceof Error ? error.message : String(error);
