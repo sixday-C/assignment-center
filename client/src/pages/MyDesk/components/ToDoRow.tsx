@@ -1,5 +1,8 @@
 import type { ReactElement } from 'react';
 import { Link } from 'react-router-dom';
+import {toast} from 'sonner';
+import {useMarkFilled} from '../../submission/lib/queries';
+import {readErrorMessage} from '@client/src/api/http';
 
 import AssignmentCategoryBadge from '@client/src/components/AssignmentCategoryBadge';
 import { Badge } from '@client/src/components/ui/badge';
@@ -24,6 +27,7 @@ interface ToDoRowProps {
 
 const ToDoRow = ({ item }: ToDoRowProps): ReactElement => {
   const record = item.assignment;
+  const mark=useMarkFilled(record.id);
   const submitted: boolean = item.submittedAt !== null;
   const overdue: boolean =
     item.late || (!submitted && isDueOverdue(record.dueAt));
@@ -98,7 +102,7 @@ const ToDoRow = ({ item }: ToDoRowProps): ReactElement => {
       </div>
 
       <div className="flex flex-wrap items-center gap-1.5 sm:ml-auto">
-        {!submitted && !record.ended && <Button asChild variant="outline" size="sm"><Link to={detailPath}>确认已填报</Link></Button>}
+        {!submitted && !record.ended && <Button variant="outline" size="sm" disabled={mark.isPending} onClick={()=>mark.mutate(undefined,{onSuccess:()=>toast.success("已记录本人确认"),onError:error=>toast.error(readErrorMessage(error,"确认失败"))})}>{mark.isPending?"保存中…":"已填报"}</Button>}
         {record.ended ? <Button asChild variant="ghost" size="sm"><Link to={detailPath}>已结束</Link></Button> : submitted ? (
           <Button asChild variant="ghost" size="sm">
             <Link to={detailPath}>查看</Link>

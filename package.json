@@ -27,7 +27,7 @@
     "precommit": "node scripts/hooks/run-precommit.js",
     "preview:local": "node local/preview.mjs",
     "test": "node --test local/*.test.cjs",
-    "miaoda:plugins": "fullstack-cli action-plugin init",
+    "miaoda:plugins": "npx -y @lark-apaas/fullstack-cli action-plugin init",
     "check": "npm run type:check && npm test && npm run build:prod",
     "test:browser": "node local/browser.cjs"
   },

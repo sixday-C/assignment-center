@@ -27,6 +27,7 @@ npm run build:prod
 1. 备份目标数据库，暂停旧版 `assignment_reminder_scan` 定时任务，等待进行中的发送完成。
 2. 在应用数据库执行 `server/database/migrations/assignment-reminders.sql`，再执行 `server/database/migrations/import-legacy-reminders.sql`。第二步保留旧表，迁移旧催报批次。已经过时的旧计划不会补发。
 3. 将源码合并至妙搭应用，保留目标环境的 `.spark`、应用身份和插件实例配置。对于已经绑定的实例，保留原来的 `server/capabilities/send_feishu_msg_1.json` 配置。首次部署时验证机器人可用，必要时执行 `npm run miaoda:plugins`。
+   对于已人工核验的通讯录姓名别名，可在妙搭环境变量 ASSIGNMENT_VERIFIED_ALIASES 中以 JSON 对象配置；源码不包含真实姓名映射。
 4. 确认平台定时任务 `assignment_reminder_scan` 已绑定新版本并定期触发。它负责处理已配置的计划以及异常批次恢复。没有平台定时触发时，定时催报不会执行。
 5. 在测试环境验证真实身份匹配、作业详情链接、逐人通知、结束和重新开启，再恢复定时任务。
 
